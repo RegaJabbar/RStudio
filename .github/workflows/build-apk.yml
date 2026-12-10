@@ -56,15 +56,56 @@ jobs:
       - name: Sync Capacitor Android project
         run: npx cap sync android
 
+      - name: Prepare Release Signing Keystore
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          KS_FILE="$RUNNER_TEMP/rstudio-release.jks"
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            echo "$KEYSTORE_BASE64" | base64 -d > "$KS_FILE"
+            echo "ANDROID_KEYSTORE_PATH=$KS_FILE" >> "$GITHUB_ENV"
+            echo "ANDROID_KEYSTORE_PASSWORD=$KEYSTORE_PASSWORD" >> "$GITHUB_ENV"
+            echo "ANDROID_KEY_ALIAS=${KEY_ALIAS:-rstudio}" >> "$GITHUB_ENV"
+            echo "ANDROID_KEY_PASSWORD=${KEY_PASSWORD:-$KEYSTORE_PASSWORD}" >> "$GITHUB_ENV"
+          else
+            RAND_PASS="$(openssl rand -hex 16)"
+            echo "::add-mask::$RAND_PASS"
+            keytool -genkeypair -v \
+              -keystore "$KS_FILE" \
+              -alias rstudio \
+              -keyalg RSA -keysize 2048 -validity 10000 \
+              -storepass "$RAND_PASS" -keypass "$RAND_PASS" \
+              -dname "CN=RStudio, OU=Mobile, O=Rega Jabbar, L=Erbil, S=KRG, C=IQ"
+            echo "ANDROID_KEYSTORE_PATH=$KS_FILE" >> "$GITHUB_ENV"
+            echo "ANDROID_KEYSTORE_PASSWORD=$RAND_PASS" >> "$GITHUB_ENV"
+            echo "ANDROID_KEY_ALIAS=rstudio" >> "$GITHUB_ENV"
+            echo "ANDROID_KEY_PASSWORD=$RAND_PASS" >> "$GITHUB_ENV"
+          fi
+
       - name: Build Debug APK
         working-directory: android
         run: |
           chmod +x gradlew
           ./gradlew assembleDebug --no-daemon
 
-      - name: Build Unsigned Release APK
+      - name: Build Signed Release APK
         working-directory: android
         run: ./gradlew assembleRelease --no-daemon
+
+      - name: Verify Signed Release APK
+        run: |
+          APKSIGNER="${ANDROID_HOME:-/usr/local/lib/android/sdk}/build-tools/35.0.0/apksigner"
+          "$APKSIGNER" verify --verbose android/app/build/outputs/apk/release/app-release.apk
+
+      - name: Upload Signed Release APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: RStudio-signed-release-apk
+          path: android/app/build/outputs/apk/release/app-release.apk
+          if-no-files-found: error
 
       - name: Upload Debug APK
         uses: actions/upload-artifact@v4
@@ -72,10 +113,3 @@ jobs:
           name: RStudio-debug-apk
           path: android/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
-
-      - name: Upload Release Unsigned APK
-        uses: actions/upload-artifact@v4
-        with:
-          name: RStudio-release-unsigned-apk
-          path: android/app/build/outputs/apk/release/app-release-unsigned.apk
-          if-no-files-found: ignore
