@@ -1,14 +1,16 @@
 import React, { useState } from 'react';
 import { Copy, Film, FolderOpen, Pencil, Plus, Trash2, Check, X } from 'lucide-react';
-import type { AspectRatio, FpsOption, Project, ResolutionPreset } from '../models/types';
+import type { AdSenseSettings, AspectRatio, FpsOption, Project, ResolutionPreset } from '../models/types';
 import type { TranslationDict } from '../i18n/translations';
 import { calculateProjectDuration, formatTimecode } from '../engine/timelineEngine';
+import { AdSlot } from './AdSlot';
 
 interface ProjectsHubProps {
   projects: Project[];
   t: TranslationDict;
   defaultResolution: ResolutionPreset;
   defaultFps: FpsOption;
+  adSettings: AdSenseSettings;
   onOpenProject: (projectId: string) => void;
   onCreateProject: (title: string, ratio: AspectRatio, res: ResolutionPreset, fps: FpsOption) => void;
   onDuplicateProject: (projectId: string) => void;
@@ -21,6 +23,7 @@ export const ProjectsHub: React.FC<ProjectsHubProps> = ({
   t,
   defaultResolution,
   defaultFps,
+  adSettings,
   onOpenProject,
   onCreateProject,
   onDuplicateProject,
@@ -172,6 +175,9 @@ export const ProjectsHub: React.FC<ProjectsHubProps> = ({
           </div>
         </form>
       )}
+
+      {/* Optional Google AdSense Banner (renders only when connected & online, or in test preview) */}
+      <AdSlot adSettings={adSettings} slotType="banner" className="mb-5" />
 
       {/* Projects List */}
       {projects.length === 0 ? (

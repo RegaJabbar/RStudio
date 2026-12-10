@@ -479,6 +479,120 @@ export function deleteClip(project: Project, clipId: string): Project {
   };
 }
 
+export function duplicateClip(project: Project, clipId: string): { project: Project; newClipId: string | null } {
+  const src = project.clips.find((c) => c.id === clipId);
+  if (!src) return { project, newClipId: null };
+  const newId = uid('clip');
+  const offsetStart = Number((src.startTime + Math.min(0.4, src.duration * 0.25)).toFixed(2));
+  const copy: Clip = {
+    ...src,
+    id: newId,
+    name: `${src.name} (Copy)`,
+    startTime: offsetStart,
+    transform: {
+      ...src.transform,
+      x: src.type === 'text' || src.type === 'sticker' || src.type === 'overlay' ? Number((src.transform.x + 0.05).toFixed(3)) : src.transform.x,
+      y: src.type === 'text' || src.type === 'sticker' || src.type === 'overlay' ? Number((src.transform.y + 0.05).toFixed(3)) : src.transform.y,
+    },
+    keyframes: src.keyframes.map((k) => ({ ...k, id: uid('kf') })),
+    textStyle: src.textStyle ? { ...src.textStyle } : undefined,
+    adjust: { ...src.adjust },
+    cutout: { ...src.cutout },
+    speed: { ...src.speed, curvePoints: [...src.speed.curvePoints] },
+    animation: { ...src.animation },
+  };
+  return {
+    newClipId: newId,
+    project: {
+      ...project,
+      updatedAt: Date.now(),
+      clips: [...project.clips, copy],
+    },
+  };
+}
+
+export interface VisualHitBox {
+  clipId: string;
+  cx: number; // normalized -0.5..0.5 relative to canvas center
+  cy: number; // normalized -0.5..0.5 relative to canvas center
+  halfW: number; // normalized 0..1
+  halfH: number; // normalized 0..1
+  rotRad?: number;
+}
+
+/**
+ * Picks the topmost active visual clip under normalized pointer coordinates (nx, ny in -0.5..0.5).
+ * Topmost layers (lowest track.order: effect -> sticker -> text -> overlay -> video) are tested first!
+ */
+export function hitTestVisualClipAtPoint(
+  project: Project,
+  playhead: number,
+  nx: number,
+  ny: number,
+  renderedBoxes?: Map<string, VisualHitBox>
+): Clip | null {
+  const trackOrderMap = new Map<string, number>();
+  project.tracks.forEach((tr) => trackOrderMap.set(tr.id, tr.order));
+
+  const layerPriority = (clip: Clip): number => {
+    if (clip.type === 'effect') return 1000 + (trackOrderMap.get(clip.trackId) ?? 0);
+    return trackOrderMap.get(clip.trackId) ?? 99;
+  };
+
+  const activeTopDown = project.clips
+    .filter((c) => {
+      if (c.type === 'audio') return false;
+      const tr = project.tracks.find((t) => t.id === c.trackId);
+      if (tr?.muted) return false;
+      return playhead >= c.startTime && playhead <= c.startTime + c.duration;
+    })
+    .sort((a, b) => layerPriority(a) - layerPriority(b));
+
+  if (activeTopDown.length === 0) return null;
+
+  for (const clip of activeTopDown) {
+    const box = renderedBoxes?.get(clip.id);
+    if (box) {
+      // Transform point into clip's local unrotated space for accurate hit testing
+      const dx = nx - box.cx;
+      const dy = ny - box.cy;
+      const cos = Math.cos(-(box.rotRad || 0));
+      const sin = Math.sin(-(box.rotRad || 0));
+      const lx = dx * cos - dy * sin;
+      const ly = dx * sin + dy * cos;
+      const pad = clip.type === 'text' || clip.type === 'sticker' ? 0.04 : 0.01;
+      if (Math.abs(lx) <= box.halfW + pad && Math.abs(ly) <= box.halfH + pad) {
+        return clip;
+      }
+    } else {
+      const defaultHalfW =
+        clip.type === 'text'
+          ? 0.34 * Math.abs(clip.transform.scaleX)
+          : clip.type === 'sticker'
+            ? 0.2 * Math.abs(clip.transform.scaleX)
+            : clip.type === 'overlay'
+              ? 0.25 * Math.abs(clip.transform.scaleX)
+              : 0.5;
+      const defaultHalfH =
+        clip.type === 'text'
+          ? 0.14 * Math.abs(clip.transform.scaleY)
+          : clip.type === 'sticker'
+            ? 0.14 * Math.abs(clip.transform.scaleY)
+            : clip.type === 'overlay'
+              ? 0.25 * Math.abs(clip.transform.scaleY)
+              : 0.5;
+      if (
+        Math.abs(nx - clip.transform.x) <= defaultHalfW &&
+        Math.abs(ny - clip.transform.y) <= defaultHalfH
+      ) {
+        return clip;
+      }
+    }
+  }
+
+  return null;
+}
+
 export function reorderTrackOrder(project: Project, trackId: string, direction: 'up' | 'down'): Project {
   const sorted = [...project.tracks].sort((a, b) => a.order - b.order);
   const idx = sorted.findIndex((t) => t.id === trackId);

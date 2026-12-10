@@ -3,6 +3,8 @@ import {
   ArrowDown,
   ArrowUp,
   Lock,
+  Maximize2,
+  Minimize2,
   Unlock,
   Volume2,
   VolumeX,
@@ -21,6 +23,7 @@ interface MultiTrackTimelineProps {
   hapticsEnabled: boolean;
   onScrub: (time: number) => void;
   onSelectClip: (clipId: string | null) => void;
+  onGestureStart?: () => void;
   onMoveClip: (clipId: string, newStartTime: number, newTrackId?: string) => void;
   onTrimClip: (clipId: string, newStartTime: number, newDuration: number) => void;
   onToggleTrackMute: (trackId: string) => void;
@@ -37,27 +40,29 @@ export const MultiTrackTimeline: React.FC<MultiTrackTimelineProps> = ({
   hapticsEnabled,
   onScrub,
   onSelectClip,
+  onGestureStart,
   onMoveClip,
   onTrimClip,
   onToggleTrackMute,
   onToggleTrackLock,
   onReorderTrack,
 }) => {
-  const [pxPerSec, setPxPerSec] = useState(56);
+  const [pxPerSec, setPxPerSec] = useState(52);
+  const [tallTracks, setTallTracks] = useState(false);
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const lastSnapTickRef = useRef<number>(-1);
 
   const sortedTracks = [...project.tracks].sort((a, b) => a.order - b.order);
-  const timelineWidth = Math.max(480, Math.ceil((totalDuration + 4) * pxPerSec));
+  const timelineWidth = Math.max(520, Math.ceil((totalDuration + 6) * pxPerSec));
+  const rowHeightPx = tallTracks ? 56 : 44;
 
   const scrubFromClientX = (clientX: number) => {
     const el = scrollRef.current;
     if (!el) return;
     const rect = el.getBoundingClientRect();
     const x = clientX - rect.left + el.scrollLeft;
-    const rawTime = Math.max(0, Math.min(totalDuration + 2, x / pxPerSec));
+    const rawTime = Math.max(0, Math.min(totalDuration + 3, x / pxPerSec));
 
-    // Snap gently to frame or beat markers
     const frameStep = 1 / project.fps;
     const snapped = Math.round(rawTime / frameStep) * frameStep;
     if (Math.abs(Math.round(snapped * 10) - lastSnapTickRef.current) >= 1) {
@@ -73,8 +78,10 @@ export const MultiTrackTimeline: React.FC<MultiTrackTimelineProps> = ({
   };
 
   const handleRulerPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (e.buttons === 0) return;
-    scrubFromClientX(e.clientX);
+    if (e.buttons === 0 && e.pointerType === 'mouse') return;
+    if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+      scrubFromClientX(e.clientX);
+    }
   };
 
   // Clip drag & trim
@@ -88,6 +95,7 @@ export const MultiTrackTimeline: React.FC<MultiTrackTimelineProps> = ({
     onSelectClip(clip.id);
     if (trackLocked) return;
 
+    onGestureStart?.();
     const startX = e.clientX;
     const startY = e.clientY;
     const origStart = clip.startTime;
@@ -99,14 +107,13 @@ export const MultiTrackTimeline: React.FC<MultiTrackTimelineProps> = ({
       const dxSec = (ev.clientX - startX) / pxPerSec;
       if (mode === 'move') {
         let nextStart = Math.max(0, origStart + dxSec);
-        // Magnetic snap to playhead or 0
         if (Math.abs(nextStart - playhead) < 0.14) {
           nextStart = playhead;
           triggerHapticTick(hapticsEnabled);
         } else if (nextStart < 0.1) {
           nextStart = 0;
         }
-        const dyRows = Math.round((ev.clientY - startY) / 48);
+        const dyRows = Math.round((ev.clientY - startY) / rowHeightPx);
         let nextTrackId = clip.trackId;
         if (dyRows !== 0) {
           const curIdx = sortedTracks.findIndex((t) => t.id === clip.trackId);
@@ -128,22 +135,36 @@ export const MultiTrackTimeline: React.FC<MultiTrackTimelineProps> = ({
     const onUp = () => {
       window.removeEventListener('pointermove', onMove);
       window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('pointercancel', onUp);
     };
 
     window.addEventListener('pointermove', onMove);
     window.addEventListener('pointerup', onUp);
+    window.addEventListener('pointercancel', onUp);
   };
 
-  const secMarks = Array.from({ length: Math.ceil(totalDuration + 4) + 1 }, (_, i) => i);
+  const secMarks = Array.from({ length: Math.ceil(totalDuration + 6) + 1 }, (_, i) => i);
 
   return (
-    <div className="flex flex-1 flex-col overflow-hidden border-t border-zinc-200 bg-zinc-50 dark:border-zinc-800 dark:bg-[#0D0D11]">
-      {/* Timeline Zoom & Track Controls Bar */}
-      <div className="flex items-center justify-between border-b border-zinc-200 px-3 py-1.5 text-xs dark:border-zinc-800">
-        <span className="font-medium text-zinc-600 dark:text-zinc-400">
-          {project.tracks.length} Tracks · {project.clips.length} Clips
-        </span>
-        <div className="flex items-center gap-1.5">
+    <div className="flex min-h-[180px] flex-1 flex-col overflow-hidden border-t border-zinc-200 bg-zinc-50 dark:border-zinc-800 dark:bg-[#0D0D11]">
+      {/* Timeline Zoom & Track Height Bar */}
+      <div className="flex shrink-0 items-center justify-between border-b border-zinc-200 px-2.5 py-1 text-xs dark:border-zinc-800">
+        <div className="flex items-center gap-2">
+          <span className="font-medium text-zinc-600 dark:text-zinc-400">
+            {project.tracks.length} Tracks · {project.clips.length} Clips
+          </span>
+          <button
+            type="button"
+            onClick={() => setTallTracks((v) => !v)}
+            aria-label={tallTracks ? 'Compact track height' : 'Expand track height'}
+            className="inline-flex items-center gap-1 rounded-md border border-zinc-200 bg-white px-2 py-0.5 text-[10px] font-semibold text-zinc-700 hover:bg-zinc-100 dark:border-zinc-700 dark:bg-[#141418] dark:text-zinc-300"
+          >
+            {tallTracks ? <Minimize2 className="h-3 w-3" /> : <Maximize2 className="h-3 w-3" />}
+            <span>{tallTracks ? 'Compact' : 'Tall'}</span>
+          </button>
+        </div>
+
+        <div className="flex items-center gap-1">
           <button
             type="button"
             aria-label="Zoom out timeline"
@@ -159,7 +180,7 @@ export const MultiTrackTimeline: React.FC<MultiTrackTimelineProps> = ({
             max={140}
             value={pxPerSec}
             onChange={(e) => setPxPerSec(Number(e.target.value))}
-            className="w-20 accent-cyan-500"
+            className="w-16 accent-cyan-500 sm:w-24"
           />
           <button
             type="button"
@@ -172,28 +193,30 @@ export const MultiTrackTimeline: React.FC<MultiTrackTimelineProps> = ({
         </div>
       </div>
 
-      {/* Main Split: Track Headers (Left) + Scrollable Lanes (Right) */}
+      {/* Main Split: Compact Mobile Track Headers + Wide Scrollable Lanes */}
       <div className="flex flex-1 overflow-y-auto overflow-x-hidden">
-        {/* Left Track Headers */}
-        <div className="w-24 shrink-0 border-r border-zinc-200 bg-white dark:border-zinc-800 dark:bg-[#141418] sm:w-36">
-          <div className="h-6 border-b border-zinc-200 px-2 text-[10px] font-medium leading-6 text-zinc-400 dark:border-zinc-800">
+        {/* Left Track Headers (compact 68px on phones for maximum timeline room, 144px on desktop) */}
+        <div className="w-[68px] shrink-0 border-r border-zinc-200 bg-white dark:border-zinc-800 dark:bg-[#141418] sm:w-36">
+          <div className="h-6 border-b border-zinc-200 px-1.5 text-[9px] font-semibold leading-6 text-zinc-400 dark:border-zinc-800 sm:px-2 sm:text-[10px]">
             TRACKS
           </div>
           {sortedTracks.map((tr, idx) => (
             <div
               key={tr.id}
-              className="flex h-12 flex-col justify-center border-b border-zinc-200/70 px-1.5 dark:border-zinc-800/70 sm:flex-row sm:items-center sm:justify-between"
+              style={{ height: `${rowHeightPx}px` }}
+              className="flex flex-col justify-center border-b border-zinc-200/70 px-1 dark:border-zinc-800/70 sm:flex-row sm:items-center sm:justify-between sm:px-1.5"
             >
               <span className="truncate text-[10px] font-semibold text-zinc-800 dark:text-zinc-200 sm:text-[11px]">
-                {tr.label}
+                <span className="sm:hidden">{getShortTrackLabel(tr.type)}</span>
+                <span className="hidden sm:inline">{tr.label}</span>
               </span>
-              <div className="flex items-center gap-1 sm:gap-0.5">
+              <div className="mt-0.5 flex items-center gap-0.5 sm:mt-0">
                 <button
                   type="button"
                   aria-label={`Move ${tr.label} up`}
                   disabled={idx === 0}
                   onClick={() => onReorderTrack(tr.id, 'up')}
-                  className="p-0.5 text-zinc-400 hover:text-zinc-900 disabled:opacity-30 dark:hover:text-zinc-100"
+                  className="hidden p-0.5 text-zinc-400 hover:text-zinc-900 disabled:opacity-30 dark:hover:text-zinc-100 sm:inline-flex"
                 >
                   <ArrowUp className="h-3 w-3" />
                 </button>
@@ -202,7 +225,7 @@ export const MultiTrackTimeline: React.FC<MultiTrackTimelineProps> = ({
                   aria-label={`Move ${tr.label} down`}
                   disabled={idx === sortedTracks.length - 1}
                   onClick={() => onReorderTrack(tr.id, 'down')}
-                  className="p-0.5 text-zinc-400 hover:text-zinc-900 disabled:opacity-30 dark:hover:text-zinc-100"
+                  className="hidden p-0.5 text-zinc-400 hover:text-zinc-900 disabled:opacity-30 dark:hover:text-zinc-100 sm:inline-flex"
                 >
                   <ArrowDown className="h-3 w-3" />
                 </button>
@@ -239,7 +262,7 @@ export const MultiTrackTimeline: React.FC<MultiTrackTimelineProps> = ({
               data-testid="timeline-ruler"
               onPointerDown={handleRulerPointerDown}
               onPointerMove={handleRulerPointerMove}
-              className="relative h-6 cursor-ew-resize border-b border-zinc-200 bg-zinc-100 dark:border-zinc-800 dark:bg-[#141418]"
+              className="relative h-6 cursor-ew-resize touch-none border-b border-zinc-200 bg-zinc-100 dark:border-zinc-800 dark:bg-[#141418]"
             >
               {secMarks.map((sec) => (
                 <div
@@ -259,12 +282,13 @@ export const MultiTrackTimeline: React.FC<MultiTrackTimelineProps> = ({
                 <div
                   key={tr.id}
                   data-testid={`track-lane-${tr.type}`}
-                  className="relative h-12 border-b border-zinc-200/70 bg-zinc-50/40 dark:border-zinc-800/70 dark:bg-[#09090B]/60"
+                  style={{ height: `${rowHeightPx}px` }}
+                  className="relative border-b border-zinc-200/70 bg-zinc-50/40 dark:border-zinc-800/70 dark:bg-[#09090B]/60"
                 >
                   {laneClips.map((clip) => {
                     const isSelected = clip.id === selectedClipId;
                     const leftPx = clip.startTime * pxPerSec;
-                    const widthPx = Math.max(26, clip.duration * pxPerSec);
+                    const widthPx = Math.max(36, clip.duration * pxPerSec);
                     const asset = clip.mediaId ? mediaMap.get(clip.mediaId) : undefined;
                     const colorClass = getClipBadgeStyle(clip.type);
 
@@ -286,7 +310,7 @@ export const MultiTrackTimeline: React.FC<MultiTrackTimelineProps> = ({
                         }}
                         onPointerDown={(e) => startClipDrag(e, clip, 'move', tr.locked)}
                         style={{ left: `${leftPx}px`, width: `${widthPx}px` }}
-                        className={`group absolute top-1 bottom-1 flex cursor-grab items-center overflow-hidden rounded-lg border text-left transition-shadow active:cursor-grabbing ${colorClass} ${
+                        className={`group absolute top-1 bottom-1 flex cursor-grab touch-none items-center overflow-hidden rounded-lg border text-left transition-shadow active:cursor-grabbing ${colorClass} ${
                           isSelected
                             ? 'z-20 ring-2 ring-cyan-400 shadow-md'
                             : 'z-10 hover:brightness-110'
@@ -309,7 +333,7 @@ export const MultiTrackTimeline: React.FC<MultiTrackTimelineProps> = ({
 
                         {/* Audio Waveform + Beat Sync Markers */}
                         {clip.type === 'audio' && (
-                          <div className="pointer-events-none absolute inset-0 flex items-end gap-[2px] px-1.5 py-1 opacity-70">
+                          <div className="pointer-events-none absolute inset-0 flex items-end gap-[2px] px-2 py-1 opacity-70">
                             {(asset?.waveform || Array.from({ length: 24 }, (_, i) => 0.3 + 0.6 * Math.abs(Math.sin(i * 0.6)))).map(
                               (amp, wi) => (
                                 <div
@@ -330,12 +354,14 @@ export const MultiTrackTimeline: React.FC<MultiTrackTimelineProps> = ({
                           </div>
                         )}
 
-                        {/* Left Trim Handle */}
+                        {/* Wider Touch Left Trim Handle */}
                         <div
                           onPointerDown={(e) => startClipDrag(e, clip, 'trim-left', tr.locked)}
-                          className="z-20 h-full w-2.5 shrink-0 cursor-ew-resize bg-black/30 hover:bg-cyan-400"
+                          className="z-20 flex h-full w-3.5 shrink-0 cursor-ew-resize items-center justify-center bg-black/35 hover:bg-cyan-400"
                           title="Trim start"
-                        />
+                        >
+                          <span className="h-4 w-[2px] rounded-full bg-white/75" />
+                        </div>
 
                         {/* Clip Label */}
                         <div className="relative z-10 flex min-w-0 flex-1 items-center gap-1 px-1.5">
@@ -353,12 +379,14 @@ export const MultiTrackTimeline: React.FC<MultiTrackTimelineProps> = ({
                           />
                         ))}
 
-                        {/* Right Trim Handle */}
+                        {/* Wider Touch Right Trim Handle */}
                         <div
                           onPointerDown={(e) => startClipDrag(e, clip, 'trim-right', tr.locked)}
-                          className="z-20 h-full w-2.5 shrink-0 cursor-ew-resize bg-black/30 hover:bg-cyan-400"
+                          className="z-20 flex h-full w-3.5 shrink-0 cursor-ew-resize items-center justify-center bg-black/35 hover:bg-cyan-400"
                           title="Trim end"
-                        />
+                        >
+                          <span className="h-4 w-[2px] rounded-full bg-white/75" />
+                        </div>
                       </div>
                     );
                   })}
@@ -379,6 +407,23 @@ export const MultiTrackTimeline: React.FC<MultiTrackTimelineProps> = ({
     </div>
   );
 };
+
+function getShortTrackLabel(type: Track['type']): string {
+  switch (type) {
+    case 'effect':
+      return 'FX';
+    case 'sticker':
+      return 'Sticker';
+    case 'text':
+      return 'Text';
+    case 'overlay':
+      return 'PiP';
+    case 'video':
+      return 'Video';
+    case 'audio':
+      return 'Audio';
+  }
+}
 
 function isClipCompatibleWithTrack(clipType: Clip['type'], trackType: Track['type']): boolean {
   if (clipType === 'audio') return trackType === 'audio';

@@ -1,6 +1,6 @@
 import type { AspectRatio, BlendMode, Clip, MediaAsset, Project } from '../models/types';
 import { evaluateClipAnimationTransform } from './animationLibrary';
-import { interpolateClipTransformAtTime } from './timelineEngine';
+import { interpolateClipTransformAtTime, type VisualHitBox } from './timelineEngine';
 
 export interface FilterPreset {
   id: string;
@@ -64,7 +64,8 @@ export function renderProjectFrame(
   width: number,
   height: number,
   opts: CompositorRenderOptions
-): void {
+): Map<string, VisualHitBox> {
+  const hitBoxes = new Map<string, VisualHitBox>();
   const { project, playhead, selectedClipId, mediaElements, showSnapGuides, hideSelectionOverlay } = opts;
 
   ctx.save();
@@ -213,6 +214,15 @@ export function renderProjectFrame(
 
     ctx.restore();
 
+    hitBoxes.set(clip.id, {
+      clipId: clip.id,
+      cx: cx / width - 0.5,
+      cy: cy / height - 0.5,
+      halfW: Math.max(0.14, (boxW * Math.abs(sx)) / (2 * width) + 0.03),
+      halfH: Math.max(0.09, (boxH * Math.abs(sy)) / (2 * height) + 0.03),
+      rotRad,
+    });
+
     if (clip.id === selectedClipId) {
       selectedBounds = {
         cx,
@@ -279,6 +289,7 @@ export function renderProjectFrame(
   }
 
   ctx.restore();
+  return hitBoxes;
 }
 
 let chromaScratchCanvas: HTMLCanvasElement | null = null;

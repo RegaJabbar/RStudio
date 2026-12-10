@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { BookOpen, Camera, Diamond, Film, Sparkles, Wand2, X } from 'lucide-react';
+import { BookOpen, Camera, Diamond, Film, Play, Sparkles, Wand2, X } from 'lucide-react';
 import type { Clip, EasingType, Keyframe } from '../models/types';
 import type { TranslationDict } from '../i18n/translations';
 import {
@@ -16,6 +16,7 @@ interface AnimationStudioSheetProps {
   playhead: number;
   onClose: () => void;
   onUpdateClip: (clipId: string, patch: Partial<Clip>) => void;
+  onPreviewClip?: () => void;
 }
 
 export const AnimationStudioSheet: React.FC<AnimationStudioSheetProps> = ({
@@ -24,6 +25,7 @@ export const AnimationStudioSheet: React.FC<AnimationStudioSheetProps> = ({
   playhead,
   onClose,
   onUpdateClip,
+  onPreviewClip,
 }) => {
   const [tab, setTab] = useState<
     'In' | 'Out' | 'Combo' | 'Loop' | 'Camera' | 'Keyframes' | 'AI' | 'Library'
@@ -126,9 +128,9 @@ export const AnimationStudioSheet: React.FC<AnimationStudioSheetProps> = ({
               : clip.animation.aiMotionId;
 
   return (
-    <div className="flex max-h-[54vh] flex-col border-t border-zinc-200 bg-white dark:border-zinc-800 dark:bg-[#141418]">
+    <div className="flex max-h-[44dvh] flex-col border-t border-zinc-200 bg-white dark:border-zinc-800 dark:bg-[#141418]">
       {/* Tab Strip */}
-      <div className="flex items-center justify-between border-b border-zinc-200 px-3 py-2 dark:border-zinc-800">
+      <div className="flex items-center justify-between border-b border-zinc-200 px-3 py-1.5 dark:border-zinc-800">
         <div className="flex items-center gap-1 overflow-x-auto no-scrollbar">
           {(
             [
@@ -156,14 +158,26 @@ export const AnimationStudioSheet: React.FC<AnimationStudioSheetProps> = ({
             </button>
           ))}
         </div>
-        <button
-          type="button"
-          aria-label="Close animations"
-          onClick={onClose}
-          className="ml-2 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-zinc-500 hover:bg-zinc-100 dark:hover:bg-zinc-800"
-        >
-          <X className="h-4 w-4" />
-        </button>
+        <div className="ml-2 flex shrink-0 items-center gap-1">
+          {onPreviewClip && (
+            <button
+              type="button"
+              onClick={onPreviewClip}
+              className="inline-flex h-8 items-center gap-1 rounded-lg bg-cyan-600 px-2.5 text-[11px] font-semibold text-white dark:bg-cyan-500 dark:text-zinc-950"
+            >
+              <Play className="h-3 w-3" />
+              <span>Play</span>
+            </button>
+          )}
+          <button
+            type="button"
+            aria-label="Close animations"
+            onClick={onClose}
+            className="flex h-8 w-8 items-center justify-center rounded-lg text-zinc-500 hover:bg-zinc-100 dark:hover:bg-zinc-800"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
       </div>
 
       {/* Body */}

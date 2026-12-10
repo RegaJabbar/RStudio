@@ -50,6 +50,14 @@ export interface TranslationDict {
     versionValue: string;
     createdBy: string;
     freeForYou: string;
+    adsSection: string;
+    adsDesc: string;
+    enableAds: string;
+    publisherId: string;
+    bannerSlotId: string;
+    exportSlotId: string;
+    adsTestPreview: string;
+    saveAdsBtn: string;
   };
   editor: {
     draftSaved: string;
@@ -213,6 +221,14 @@ const en: TranslationDict = {
     versionValue: '0.1.0',
     createdBy: 'Created by Rega Jabbar',
     freeForYou: 'Free for you',
+    adsSection: 'Monetization & Google AdSense',
+    adsDesc: 'Connect your Google AdSense account to show ads when users are online and earn revenue from your app.',
+    enableAds: 'Enable Google AdSense Ads',
+    publisherId: 'AdSense Publisher ID (ca-pub-...)',
+    bannerSlotId: 'Home Banner Ad Unit Slot ID',
+    exportSlotId: 'Export Screen Ad Unit Slot ID',
+    adsTestPreview: 'Preview Ad Layout Offline',
+    saveAdsBtn: 'Save & Connect AdSense',
   },
   editor: {
     draftSaved: 'Draft Saved',
@@ -376,6 +392,14 @@ const ckb: TranslationDict = {
     versionValue: '0.1.0',
     createdBy: 'Created by Rega Jabbar',
     freeForYou: 'Free for you',
+    adsSection: 'قازانج و Google AdSense',
+    adsDesc: 'هەژماری Google AdSense ببەستەوە بۆ پیشاندانی ڕیکلام لە کاتی بوونی ئینتەرنێت و بەدەستهێنانی داهات.',
+    enableAds: 'چالاککردنی ڕیکلامەکانی AdSense',
+    publisherId: 'ناسنامەی بڵاوکەرەوە (ca-pub-...)',
+    bannerSlotId: 'کۆدی شوێنی ڕیکلامی سەرەکی',
+    exportSlotId: 'کۆدی شوێنی ڕیکلامی هەناردەکردن',
+    adsTestPreview: 'پیشاندانی تاقیکاری ڕیکلام بە ئۆفلاین',
+    saveAdsBtn: 'پاشەکەوت و بەستنەوەی AdSense',
   },
   editor: {
     draftSaved: 'ڕەشنووس پاشەکەوت کرا',
@@ -539,6 +563,14 @@ const ar: TranslationDict = {
     versionValue: '0.1.0',
     createdBy: 'Created by Rega Jabbar',
     freeForYou: 'Free for you',
+    adsSection: 'تحقيق الدخل و Google AdSense',
+    adsDesc: 'اربط حساب Google AdSense لعرض الإعلانات عند توفر الإنترنت وكسب الأرباح من التطبيق.',
+    enableAds: 'تفعيل إعلانات Google AdSense',
+    publisherId: 'معرّف الناشر (ca-pub-...)',
+    bannerSlotId: 'معرّف وحدة إعلان الشاشة الرئيسية',
+    exportSlotId: 'معرّف وحدة إعلان شاشة التصدير',
+    adsTestPreview: 'معاينة أماكن الإعلانات أوفلاين',
+    saveAdsBtn: 'حفظ وربط AdSense',
   },
   editor: {
     draftSaved: 'تم حفظ المسودة',

@@ -1,26 +1,36 @@
 import React, { useState } from 'react';
-import { CheckCircle2, Download, Film, X } from 'lucide-react';
-import type { FpsOption, MediaAsset, Project, ResolutionPreset } from '../models/types';
+import { CheckCircle2, Download, Film, Share2, X } from 'lucide-react';
+import type { AdSenseSettings, FpsOption, MediaAsset, Project, ResolutionPreset } from '../models/types';
 import type { TranslationDict } from '../i18n/translations';
 import { getCanvasDimensions, renderProjectFrame } from '../engine/canvasCompositor';
 import { calculateProjectDuration } from '../engine/timelineEngine';
 import { encodeWavBlob, synthesizeSpeechPcmOffline, AI_VOICE_LIBRARY } from '../ai/offlineTtsEngine';
+import { saveExportBlobToDevice, shareExportBlobNative } from '../ai/nativeBridge';
+import { AdSlot } from './AdSlot';
 
 interface ExportModalProps {
   project: Project;
   mediaMap: Map<string, MediaAsset>;
+  adSettings: AdSenseSettings;
   t: TranslationDict;
   onClose: () => void;
 }
 
-export const ExportModal: React.FC<ExportModalProps> = ({ project, mediaMap, t, onClose }) => {
+export const ExportModal: React.FC<ExportModalProps> = ({
+  project,
+  mediaMap,
+  adSettings,
+  t,
+  onClose,
+}) => {
   const [resolution, setResolution] = useState<ResolutionPreset>(project.resolution);
   const [fps, setFps] = useState<FpsOption>(project.fps);
   const [audioOnly, setAudioOnly] = useState(false);
   const [progress, setProgress] = useState(0);
   const [isExporting, setIsExporting] = useState(false);
-  const [downloadUrl, setDownloadUrl] = useState<string | null>(null);
-  const [downloadExt, setDownloadExt] = useState<'webm' | 'wav'>('webm');
+  const [exportedBlob, setExportedBlob] = useState<Blob | null>(null);
+  const [downloadExt, setDownloadExt] = useState<'webm' | 'wav' | 'webp'>('webm');
+  const [savedNotice, setSavedNotice] = useState<string>('');
 
   const duration = calculateProjectDuration(project.clips);
   const resMult = resolution === '4K' ? 4 : resolution === '2K' ? 2.2 : resolution === '1080p' ? 1.2 : 0.7;
@@ -31,7 +41,8 @@ export const ExportModal: React.FC<ExportModalProps> = ({ project, mediaMap, t, 
   const handleStartExport = async () => {
     setIsExporting(true);
     setProgress(2);
-    setDownloadUrl(null);
+    setExportedBlob(null);
+    setSavedNotice('');
 
     if (audioOnly) {
       setDownloadExt('wav');
@@ -108,7 +119,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({ project, mediaMap, t, 
           })();
 
       setProgress(100);
-      setDownloadUrl(URL.createObjectURL(wavBlob));
+      setExportedBlob(wavBlob);
       setIsExporting(false);
       return;
     }
@@ -186,7 +197,6 @@ export const ExportModal: React.FC<ExportModalProps> = ({ project, mediaMap, t, 
         const totalSteps = Math.min(45, Math.max(12, Math.round(duration * 6)));
         for (let i = 0; i <= totalSteps; i++) {
           const tPos = (i / totalSteps) * duration;
-          // Seek active video elements cleanly to tPos
           for (const clip of project.clips) {
             if ((clip.type === 'video' || clip.type === 'overlay') && clip.mediaId) {
               const vid = mediaElements.get(clip.mediaId);
@@ -218,7 +228,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({ project, mediaMap, t, 
         recorder.stop();
         const finalBlob = await donePromise;
         setProgress(100);
-        setDownloadUrl(URL.createObjectURL(finalBlob));
+        setExportedBlob(finalBlob);
         setIsExporting(false);
         return;
       } catch {
@@ -227,6 +237,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({ project, mediaMap, t, 
     }
 
     // Fallback offline frame render
+    setDownloadExt('webp');
     renderProjectFrame(ctx, canvas.width, canvas.height, {
       project,
       playhead: 0,
@@ -239,8 +250,25 @@ export const ExportModal: React.FC<ExportModalProps> = ({ project, mediaMap, t, 
       canvas.toBlob((b) => resolve(b || new Blob()), 'image/webp', 0.9)
     );
     setProgress(100);
-    setDownloadUrl(URL.createObjectURL(fallbackBlob));
+    setExportedBlob(fallbackBlob);
     setIsExporting(false);
+  };
+
+  const fileName = `${project.title.replace(/[^a-zA-Z0-9_-]+/g, '_') || 'rstudio_export'}.${downloadExt}`;
+  const mimeType =
+    downloadExt === 'wav' ? 'audio/wav' : downloadExt === 'webp' ? 'image/webp' : 'video/webm';
+
+  const handleSaveToDevice = async () => {
+    if (!exportedBlob) return;
+    const res = await saveExportBlobToDevice(exportedBlob, fileName, mimeType);
+    setSavedNotice(
+      res.savedNative && res.path ? `Saved to ${res.path}` : `Saved ${fileName} to Downloads`
+    );
+  };
+
+  const handleShare = async () => {
+    if (!exportedBlob) return;
+    await shareExportBlobNative(exportedBlob, fileName, mimeType);
   };
 
   return (
@@ -337,16 +365,32 @@ export const ExportModal: React.FC<ExportModalProps> = ({ project, mediaMap, t, 
             </div>
           )}
 
-          {downloadUrl ? (
-            <a
-              href={downloadUrl}
-              download={`${project.title.replace(/\s+/g, '_')}.${downloadExt}`}
-              className="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl bg-emerald-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-emerald-500"
-            >
-              <CheckCircle2 className="h-4 w-4" />
-              <Download className="h-4 w-4" />
-              <span>{t.exportModal.downloadFile} (.{downloadExt.toUpperCase()})</span>
-            </a>
+          {savedNotice && (
+            <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-3 py-2 font-medium text-emerald-700 dark:text-emerald-300">
+              {savedNotice}
+            </div>
+          )}
+
+          {exportedBlob ? (
+            <div className="flex gap-2">
+              <button
+                type="button"
+                onClick={handleSaveToDevice}
+                className="flex min-h-[44px] flex-1 items-center justify-center gap-2 rounded-xl bg-emerald-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-emerald-500"
+              >
+                <CheckCircle2 className="h-4 w-4" />
+                <Download className="h-4 w-4" />
+                <span>{t.exportModal.downloadFile} (.{downloadExt.toUpperCase()})</span>
+              </button>
+              <button
+                type="button"
+                aria-label="Share exported file"
+                onClick={handleShare}
+                className="flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl border border-zinc-300 px-3.5 py-2.5 text-sm font-semibold hover:bg-zinc-100 dark:border-zinc-700 dark:hover:bg-zinc-800"
+              >
+                <Share2 className="h-4 w-4" />
+              </button>
+            </div>
           ) : (
             <button
               type="button"
@@ -357,6 +401,9 @@ export const ExportModal: React.FC<ExportModalProps> = ({ project, mediaMap, t, 
               <span>{isExporting ? `${progress}%` : t.exportModal.startExport}</span>
             </button>
           )}
+
+          {/* Optional Monetization Ad Slot inside Export Sheet */}
+          <AdSlot adSettings={adSettings} slotType="export" />
         </div>
       </div>
     </div>

@@ -72,11 +72,18 @@ function createImageThumbnail(url: string): Promise<string> {
 function extractVideoMetadata(url: string): Promise<{ duration: number; thumbnails: string[] }> {
   return new Promise((resolve) => {
     const video = document.createElement('video');
-    video.preload = 'metadata';
+    video.preload = 'auto';
     video.muted = true;
     video.playsInline = true;
 
-    const fallback = () => resolve({ duration: 6, thumbnails: [] });
+    let settled = false;
+    const finish = (res: { duration: number; thumbnails: string[] }) => {
+      if (settled) return;
+      settled = true;
+      resolve(res);
+    };
+
+    const guardTimer = setTimeout(() => finish({ duration: 6, thumbnails: [] }), 4500);
 
     video.onloadedmetadata = async () => {
       const duration = Number.isFinite(video.duration) && video.duration > 0 ? Number(video.duration.toFixed(2)) : 6;
@@ -86,29 +93,37 @@ function extractVideoMetadata(url: string): Promise<{ duration: number; thumbnai
         c.width = 128;
         c.height = 72;
         const ctx = c.getContext('2d');
-        const stamps = [0.1, duration * 0.35, duration * 0.7];
+        const stamps = [0.08, duration * 0.35, duration * 0.72];
         for (const t of stamps) {
           await new Promise<void>((res) => {
-            const onSeek = () => {
-              if (ctx) {
+            let done = false;
+            const capture = () => {
+              if (done) return;
+              done = true;
+              if (ctx && video.videoWidth > 0) {
                 ctx.drawImage(video, 0, 0, c.width, c.height);
-                thumbnails.push(c.toDataURL('image/jpeg', 0.6));
+                thumbnails.push(c.toDataURL('image/jpeg', 0.65));
               }
               res();
             };
-            video.onseeked = onSeek;
-            video.currentTime = Math.min(duration - 0.05, Math.max(0, t));
-            setTimeout(res, 350);
+            video.onseeked = capture;
+            video.currentTime = Math.min(Math.max(0, duration - 0.05), Math.max(0, t));
+            setTimeout(capture, 450);
           });
         }
       } catch {
         // ignore thumbnail seek failure
       }
-      resolve({ duration, thumbnails });
+      clearTimeout(guardTimer);
+      finish({ duration, thumbnails });
     };
 
-    video.onerror = fallback;
+    video.onerror = () => {
+      clearTimeout(guardTimer);
+      finish({ duration: 6, thumbnails: [] });
+    };
     video.src = url;
+    video.load();
   });
 }
 

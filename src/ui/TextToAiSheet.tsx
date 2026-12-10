@@ -1,4 +1,4 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Captions,
   Download,
@@ -8,6 +8,7 @@ import {
   RefreshCw,
   Sliders,
   Sparkles,
+  Square,
   Users,
   Volume2,
   X,
@@ -29,6 +30,15 @@ import {
   type ScriptGenre,
   type VoiceGender,
 } from '../ai/offlineTtsEngine';
+import {
+  getNativeHumanVoices,
+  isAndroidNativeApp,
+  saveExportBlobToDevice,
+  speakNativeHumanPreview,
+  stopNativeHumanPreview,
+  synthesizeNativeHumanWav,
+  type NativeVoiceInfo,
+} from '../ai/nativeBridge';
 import {
   buildWordTimings,
   createDefaultAnimation,
@@ -56,10 +66,14 @@ export const TextToAiSheet: React.FC<TextToAiSheetProps> = ({
 
   // Script & TTS state
   const [text, setText] = useState(
-    initialText || 'Welcome to RStudio. Every voiceover and caption runs locally on your device.'
+    initialText || 'Welcome to RStudio. Your voiceover sounds natural and runs on your device.'
   );
   const [scriptTopic, setScriptTopic] = useState('mobile AI video editing');
   const [scriptGenre, setScriptGenre] = useState<ScriptGenre>('YouTube Narration');
+
+  // Native Android / Browser human voices
+  const [nativeVoices, setNativeVoices] = useState<NativeVoiceInfo[]>([]);
+  const [selectedNativeVoiceName, setSelectedNativeVoiceName] = useState<string>('');
 
   // Voice selection & filters
   const [selectedVoiceId, setSelectedVoiceId] = useState<string>('v-liam-adult');
@@ -81,17 +95,53 @@ export const TextToAiSheet: React.FC<TextToAiSheetProps> = ({
 
   // Dialogue state
   const [dialogueScript, setDialogueScript] = useState(
-    '[Liam]: Did you know this entire voiceover renders offline?\n[Claire]: Yes! Zero internet required, with full multi-speaker timing.'
+    '[Liam]: Did you know this entire voiceover renders on your phone?\n[Claire]: Yes! Clear human voices with full multi-speaker timing.'
   );
   const [speakerAVoiceId, setSpeakerAVoiceId] = useState('v-liam-adult');
   const [speakerBVoiceId, setSpeakerBVoiceId] = useState('v-claire-young');
 
   // Generated artifact preview
   const [lastPreviewUrl, setLastPreviewUrl] = useState<string | null>(null);
+  const [lastPreviewBlob, setLastPreviewBlob] = useState<Blob | null>(null);
   const [lastWaveform, setLastWaveform] = useState<number[]>([]);
   const [lastDuration, setLastDuration] = useState<number>(0);
   const [statusMessage, setStatusMessage] = useState<string>('');
+  const [isBusy, setIsBusy] = useState<boolean>(false);
   const audioElRef = useRef<HTMLAudioElement | null>(null);
+
+  useEffect(() => {
+    let mounted = true;
+    const loadVoices = async () => {
+      if (isAndroidNativeApp()) {
+        const list = await getNativeHumanVoices();
+        if (mounted && list.length > 0) {
+          setNativeVoices(list);
+          const best = list.find((v) => !v.requiresNetwork && v.locale.toLowerCase().startsWith('en')) || list[0];
+          if (best) setSelectedNativeVoiceName(best.name);
+        }
+      } else if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+        const mapBrowserVoices = () => {
+          const vList = window.speechSynthesis.getVoices().map((v) => ({
+            name: v.name,
+            locale: v.lang || 'en-US',
+            languageName: v.lang || 'English',
+            quality: v.localService ? 400 : 300,
+            requiresNetwork: !v.localService,
+          }));
+          if (mounted && vList.length > 0) {
+            setNativeVoices(vList);
+          }
+        };
+        mapBrowserVoices();
+        window.speechSynthesis.onvoiceschanged = mapBrowserVoices;
+      }
+    };
+    loadVoices();
+    return () => {
+      mounted = false;
+      stopNativeHumanPreview();
+    };
+  }, []);
 
   const selectedVoice: AiVoiceProfile = useMemo(
     () => AI_VOICE_LIBRARY.find((v) => v.id === selectedVoiceId) || AI_VOICE_LIBRARY[0],
@@ -115,10 +165,61 @@ export const TextToAiSheet: React.FC<TextToAiSheetProps> = ({
     });
   }, [langFilter, genderFilter, accentFilter]);
 
-  const runSynthesize = (customText?: string, overrideVoice?: AiVoiceProfile) => {
+  const matchedNativeVoiceName = useMemo(() => {
+    if (selectedNativeVoiceName) return selectedNativeVoiceName;
+    const found = nativeVoices.find((nv) =>
+      nv.locale.toLowerCase().startsWith(selectedVoice.languageCode.toLowerCase())
+    );
+    return found?.name || '';
+  }, [selectedNativeVoiceName, nativeVoices, selectedVoice.languageCode]);
+
+  const synthesizeBestAudio = async (
+    customText?: string,
+    overrideVoice?: AiVoiceProfile
+  ): Promise<{
+    blob: Blob;
+    url: string;
+    duration: number;
+    waveform: number[];
+    voice: AiVoiceProfile;
+    usedHumanNative: boolean;
+  }> => {
     const voice = overrideVoice || selectedVoice;
+    const cleanText = (customText ?? text).trim() || 'RStudio Voiceover';
+    const pitchMult = Math.max(0.5, Math.min(2.0, Math.pow(2, pitch / 12)));
+
+    // 1. Prefer real on-device Android Human TTS WAV synthesis when running in Android APK
+    if (isAndroidNativeApp() && voiceChanger === 'none') {
+      const nativeRes = await synthesizeNativeHumanWav({
+        text: cleanText,
+        language: voice.languageCode,
+        voiceName: matchedNativeVoiceName,
+        rate: speed,
+        pitch: pitchMult,
+      });
+      if (nativeRes) {
+        const url = URL.createObjectURL(nativeRes.blob);
+        setLastPreviewUrl(url);
+        setLastPreviewBlob(nativeRes.blob);
+        setLastWaveform(nativeRes.waveform);
+        setLastDuration(nativeRes.duration);
+        setStatusMessage(
+          `Human Voice Ready: ${nativeRes.duration}s WAV (${matchedNativeVoiceName || voice.name})`
+        );
+        return {
+          blob: nativeRes.blob,
+          url,
+          duration: nativeRes.duration,
+          waveform: nativeRes.waveform,
+          voice,
+          usedHumanNative: true,
+        };
+      }
+    }
+
+    // 2. Fallback smooth offline formant synthesizer (and Web voice effects)
     const synth = synthesizeSpeechPcmOffline({
-      text: customText ?? text,
+      text: cleanText,
       voice,
       speed,
       pitchSemitones: pitch,
@@ -134,195 +235,238 @@ export const TextToAiSheet: React.FC<TextToAiSheetProps> = ({
     const blob = encodeWavBlob(synth.samples, synth.sampleRate, synth.channels);
     const url = URL.createObjectURL(blob);
     setLastPreviewUrl(url);
+    setLastPreviewBlob(blob);
     setLastWaveform(synth.waveform);
     setLastDuration(synth.duration);
     setStatusMessage(`Synthesized ${synth.duration}s WAV (${voice.name} · ${emotion})`);
-    return { synth, blob, url, voice };
+    return {
+      blob,
+      url,
+      duration: synth.duration,
+      waveform: synth.waveform,
+      voice,
+      usedHumanNative: false,
+    };
   };
 
-  const handlePreview5s = () => {
-    const { url } = runSynthesize(text.slice(0, 140));
+  const handlePreview5s = async () => {
+    setIsBusy(true);
     try {
+      const pitchMult = Math.max(0.5, Math.min(2.0, Math.pow(2, pitch / 12)));
+      const snippet = text.trim().slice(0, 180) || 'Welcome to RStudio.';
+      const spokeNative = await speakNativeHumanPreview({
+        text: snippet,
+        language: selectedVoice.languageCode,
+        voiceName: matchedNativeVoiceName,
+        rate: speed,
+        pitch: pitchMult,
+      });
+
+      if (spokeNative) {
+        setStatusMessage(
+          `Playing natural human voice preview (${matchedNativeVoiceName || selectedVoice.language})...`
+        );
+        return;
+      }
+
+      const res = await synthesizeBestAudio(snippet);
       if (audioElRef.current) {
         audioElRef.current.pause();
       }
-      const audio = new Audio(url);
+      const audio = new Audio(res.url);
       audioElRef.current = audio;
       audio.play().catch(() => {});
       setTimeout(() => audio.pause(), 5000);
-    } catch {
-      // headless fallback
+    } finally {
+      setIsBusy(false);
     }
   };
 
-  const handleDownloadWav = () => {
-    const { url, voice } = runSynthesize();
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `rstudio_tts_${voice.id}.wav`;
-    a.click();
-  };
-
-  const handleAddToTimeline = (withCaptions: boolean) => {
-    const { synth, blob, url, voice } = runSynthesize();
-    const mediaId = uid('tts_media');
-    const mediaAsset: MediaAsset = {
-      id: mediaId,
-      name: `AI Voice: ${voice.name}`,
-      kind: 'audio',
-      mimeType: 'audio/wav',
-      duration: synth.duration,
-      thumbnails: [],
-      waveform: synth.waveform,
-      blob,
-      objectUrl: url,
-    };
-
-    const audioClip = createDefaultClip({
-      trackId: 'track_audio',
-      type: 'audio',
-      name: `TTS · ${voice.name.split(' ')[0]}`,
-      startTime: Number(playhead.toFixed(2)),
-      duration: synth.duration,
-      sourceDuration: synth.duration,
-      mediaId,
-      volume: 1,
-      fadeIn,
-      fadeOut,
-      voiceEnhance,
-      noiseReduce,
-      voiceChanger,
-      ttsMeta: {
-        voiceId: voice.id,
-        language: voice.language,
-        accent: voice.accent,
-        emotion,
-        speed,
-        pitch,
-        scriptMode: scriptGenre,
-      },
-    });
-
-    const clipsToAdd: Clip[] = [audioClip];
-
-    if (withCaptions) {
-      const capClip = createDefaultClip({
-        trackId: 'track_text',
-        type: 'text',
-        name: `TTS Caption`,
-        startTime: Number(playhead.toFixed(2)),
-        duration: synth.duration,
-        sourceDuration: synth.duration,
-        textContent: text.trim().slice(0, 120),
-        transform: { x: 0, y: 0.28, scaleX: 1, scaleY: 1, rotation: 0, opacity: 1 },
-        textStyle: {
-          ...createDefaultTextStyle(),
-          fontSize: 32,
-          bgColor: '#09090B',
-          bgOpacity: 0.72,
-          wordHighlightColor: '#22D3EE',
-        },
-        animation: {
-          ...createDefaultAnimation(),
-          inId: 'txt-word-highlight',
-          inDuration: synth.duration,
-        },
-        captionsWords: buildWordTimings(text.trim().slice(0, 120), synth.duration),
-      });
-      clipsToAdd.push(capClip);
+  const handleStopPreview = async () => {
+    await stopNativeHumanPreview();
+    if (audioElRef.current) {
+      audioElRef.current.pause();
+      audioElRef.current = null;
     }
-
-    onAddClipsAndMedia(clipsToAdd, [mediaAsset]);
-    setStatusMessage(
-      withCaptions
-        ? `Added AI audio (${synth.duration}s) + synced captions to timeline.`
-        : `Added AI audio (${synth.duration}s) to timeline.`
-    );
+    setStatusMessage('Preview stopped.');
   };
 
-  const handleGenerateDialogueTimeline = () => {
-    const turns = parseDialogueScript(dialogueScript, speakerAVoiceId, speakerBVoiceId);
-    if (turns.length === 0) return;
+  const handleDownloadWav = async () => {
+    setIsBusy(true);
+    try {
+      const res =
+        lastPreviewBlob && lastPreviewUrl
+          ? { blob: lastPreviewBlob, url: lastPreviewUrl, voice: selectedVoice }
+          : await synthesizeBestAudio();
+      const fileName = `rstudio_voice_${res.voice.id}.wav`;
+      const saved = await saveExportBlobToDevice(res.blob, fileName, 'audio/wav');
+      setStatusMessage(
+        saved.savedNative && saved.path
+          ? `Saved human voice WAV to ${saved.path}`
+          : `Downloaded ${fileName}`
+      );
+    } finally {
+      setIsBusy(false);
+    }
+  };
 
-    let cursor = Number(playhead.toFixed(2));
-    const clips: Clip[] = [];
-    const assets: MediaAsset[] = [];
-
-    turns.forEach((turn, idx) => {
-      const voice = AI_VOICE_LIBRARY.find((v) => v.id === turn.voiceId) || selectedVoice;
-      const synth = synthesizeSpeechPcmOffline({
-        text: turn.text,
-        voice,
-        speed,
-        pitchSemitones: pitch,
-        emotion,
-        sampleRate,
-        channels,
-        voiceEnhance,
-        noiseReduce,
-        fadeIn,
-        fadeOut,
-        voiceChanger,
-      });
-      const blob = encodeWavBlob(synth.samples, synth.sampleRate, synth.channels);
-      const url = URL.createObjectURL(blob);
-      const mediaId = uid('tts_dlg');
-
-      assets.push({
+  const handleAddToTimeline = async (withCaptions: boolean) => {
+    setIsBusy(true);
+    try {
+      const res = await synthesizeBestAudio();
+      const mediaId = uid('tts_media');
+      const mediaAsset: MediaAsset = {
         id: mediaId,
-        name: `${turn.speaker} (${voice.name})`,
+        name: `AI Voice: ${res.voice.name}`,
         kind: 'audio',
         mimeType: 'audio/wav',
-        duration: synth.duration,
+        duration: res.duration,
         thumbnails: [],
-        waveform: synth.waveform,
-        blob,
-        objectUrl: url,
+        waveform: res.waveform,
+        blob: res.blob,
+        objectUrl: res.url,
+      };
+
+      const audioClip = createDefaultClip({
+        trackId: 'track_audio',
+        type: 'audio',
+        name: `Voice · ${res.voice.name.split(' ')[0]}`,
+        startTime: Number(playhead.toFixed(2)),
+        duration: res.duration,
+        sourceDuration: res.duration,
+        mediaId,
+        volume: 1,
+        fadeIn,
+        fadeOut,
+        voiceEnhance,
+        noiseReduce,
+        voiceChanger,
+        ttsMeta: {
+          voiceId: res.voice.id,
+          language: res.voice.language,
+          accent: res.voice.accent,
+          emotion,
+          speed,
+          pitch,
+          scriptMode: scriptGenre,
+        },
       });
 
-      clips.push(
-        createDefaultClip({
-          trackId: 'track_audio',
-          type: 'audio',
-          name: `${turn.speaker} #${idx + 1}`,
-          startTime: cursor,
-          duration: synth.duration,
-          sourceDuration: synth.duration,
-          mediaId,
-          voiceEnhance,
-          noiseReduce,
-          voiceChanger,
-        }),
-        createDefaultClip({
+      const clipsToAdd: Clip[] = [audioClip];
+
+      if (withCaptions) {
+        const capText = text.trim().slice(0, 120) || 'Voiceover';
+        const capClip = createDefaultClip({
           trackId: 'track_text',
           type: 'text',
-          name: `${turn.speaker} Line`,
-          startTime: cursor,
-          duration: synth.duration,
-          sourceDuration: synth.duration,
-          textContent: `${turn.speaker}: ${turn.text}`,
+          name: `Voice Caption`,
+          startTime: Number(playhead.toFixed(2)),
+          duration: res.duration,
+          sourceDuration: res.duration,
+          textContent: capText,
           transform: { x: 0, y: 0.28, scaleX: 1, scaleY: 1, rotation: 0, opacity: 1 },
           textStyle: {
             ...createDefaultTextStyle(),
-            fontSize: 30,
+            fontSize: 32,
             bgColor: '#09090B',
             bgOpacity: 0.72,
+            wordHighlightColor: '#22D3EE',
           },
-          captionsWords: buildWordTimings(`${turn.speaker}: ${turn.text}`, synth.duration),
-        })
+          animation: {
+            ...createDefaultAnimation(),
+            inId: 'txt-word-highlight',
+            inDuration: res.duration,
+          },
+          captionsWords: buildWordTimings(capText, res.duration),
+        });
+        clipsToAdd.push(capClip);
+      }
+
+      onAddClipsAndMedia(clipsToAdd, [mediaAsset]);
+      setStatusMessage(
+        withCaptions
+          ? `Added ${res.usedHumanNative ? 'human ' : ''}voice (${res.duration}s) + synced captions to timeline.`
+          : `Added ${res.usedHumanNative ? 'human ' : ''}voice (${res.duration}s) to timeline.`
       );
+    } finally {
+      setIsBusy(false);
+    }
+  };
 
-      cursor = Number((cursor + synth.duration + 0.15).toFixed(2));
-    });
+  const handleGenerateDialogueTimeline = async () => {
+    const turns = parseDialogueScript(dialogueScript, speakerAVoiceId, speakerBVoiceId);
+    if (turns.length === 0) return;
 
-    onAddClipsAndMedia(clips, assets);
-    setStatusMessage(`Added ${turns.length} multi-speaker dialogue clips & captions.`);
+    setIsBusy(true);
+    try {
+      let cursor = Number(playhead.toFixed(2));
+      const clips: Clip[] = [];
+      const assets: MediaAsset[] = [];
+
+      for (let idx = 0; idx < turns.length; idx++) {
+        const turn = turns[idx];
+        const voice = AI_VOICE_LIBRARY.find((v) => v.id === turn.voiceId) || selectedVoice;
+        const synthRes = await synthesizeBestAudio(turn.text, voice);
+        const mediaId = uid('tts_dlg');
+
+        assets.push({
+          id: mediaId,
+          name: `${turn.speaker} (${voice.name})`,
+          kind: 'audio',
+          mimeType: 'audio/wav',
+          duration: synthRes.duration,
+          thumbnails: [],
+          waveform: synthRes.waveform,
+          blob: synthRes.blob,
+          objectUrl: synthRes.url,
+        });
+
+        clips.push(
+          createDefaultClip({
+            trackId: 'track_audio',
+            type: 'audio',
+            name: `${turn.speaker} #${idx + 1}`,
+            startTime: cursor,
+            duration: synthRes.duration,
+            sourceDuration: synthRes.duration,
+            mediaId,
+            voiceEnhance,
+            noiseReduce,
+            voiceChanger,
+          }),
+          createDefaultClip({
+            trackId: 'track_text',
+            type: 'text',
+            name: `${turn.speaker} Line`,
+            startTime: cursor,
+            duration: synthRes.duration,
+            sourceDuration: synthRes.duration,
+            textContent: `${turn.speaker}: ${turn.text}`,
+            transform: { x: 0, y: 0.28, scaleX: 1, scaleY: 1, rotation: 0, opacity: 1 },
+            textStyle: {
+              ...createDefaultTextStyle(),
+              fontSize: 30,
+              bgColor: '#09090B',
+              bgOpacity: 0.72,
+            },
+            captionsWords: buildWordTimings(`${turn.speaker}: ${turn.text}`, synthRes.duration),
+          })
+        );
+
+        cursor = Number((cursor + synthRes.duration + 0.15).toFixed(2));
+      }
+
+      onAddClipsAndMedia(clips, assets);
+      setStatusMessage(`Added ${turns.length} multi-speaker dialogue clips & captions.`);
+    } finally {
+      setIsBusy(false);
+    }
   };
 
   return (
-    <div className="flex max-h-[60vh] flex-col border-t border-zinc-200 bg-white dark:border-zinc-800 dark:bg-[#141418]">
+    <div className="flex max-h-[48dvh] flex-col border-t border-zinc-200 bg-white dark:border-zinc-800 dark:bg-[#141418]">
       {/* Header & Tabs */}
-      <div className="flex items-center justify-between border-b border-zinc-200 px-3 py-2 dark:border-zinc-800">
+      <div className="flex items-center justify-between border-b border-zinc-200 px-3 py-1.5 dark:border-zinc-800">
         <div className="flex items-center gap-1 overflow-x-auto no-scrollbar">
           {(
             [
@@ -378,8 +522,8 @@ export const TextToAiSheet: React.FC<TextToAiSheetProps> = ({
                   type="text"
                   value={scriptTopic}
                   onChange={(e) => setScriptTopic(e.target.value)}
-                  placeholder="Topic for offline AI script..."
-                  className="min-w-[160px] flex-1 rounded-lg border border-zinc-300 bg-white px-2.5 py-1.5 dark:border-zinc-700 dark:bg-[#141418]"
+                  placeholder="Topic for AI script..."
+                  className="min-w-[140px] flex-1 rounded-lg border border-zinc-300 bg-white px-2.5 py-1.5 dark:border-zinc-700 dark:bg-[#141418]"
                 />
                 <select
                   value={scriptGenre}
@@ -434,15 +578,39 @@ export const TextToAiSheet: React.FC<TextToAiSheetProps> = ({
                 className="w-full rounded-xl border border-zinc-300 bg-white p-2.5 text-sm text-zinc-950 dark:border-zinc-700 dark:bg-[#141418] dark:text-zinc-100"
               />
               <div className="mt-1 flex justify-between text-[10px] text-zinc-500 tabular-nums">
-                <span>Selected Voice: {selectedVoice.name} · {selectedVoice.accent}</span>
+                <span>
+                  {nativeVoices.length > 0
+                    ? `Device Human Voice Engine Active (${nativeVoices.length} voices)`
+                    : `Selected Voice: ${selectedVoice.name}`}
+                </span>
                 <span>{text.length} / 2500 chars</span>
               </div>
             </div>
 
-            {/* Quick Voice, Emotion, Speed, Pitch Controls */}
+            {/* Quick Voice, Human Device Voice, Emotion, Speed, Pitch Controls */}
             <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-4">
+              {nativeVoices.length > 0 && (
+                <label className="block">
+                  <span className="mb-1 block font-medium text-emerald-600 dark:text-emerald-400">
+                    Human Voice Engine
+                  </span>
+                  <select
+                    value={selectedNativeVoiceName}
+                    onChange={(e) => setSelectedNativeVoiceName(e.target.value)}
+                    className="w-full rounded-lg border border-emerald-500/40 bg-zinc-50 px-2 py-1.5 dark:bg-[#222228]"
+                  >
+                    <option value="">Auto Match Locale ({selectedVoice.languageCode})</option>
+                    {nativeVoices.map((nv) => (
+                      <option key={nv.name} value={nv.name}>
+                        {nv.locale} · {nv.name}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
+
               <label className="block">
-                <span className="mb-1 block font-medium">Voice</span>
+                <span className="mb-1 block font-medium">Voice Profile</span>
                 <select
                   value={selectedVoiceId}
                   onChange={(e) => setSelectedVoiceId(e.target.value)}
@@ -469,40 +637,42 @@ export const TextToAiSheet: React.FC<TextToAiSheetProps> = ({
                 </select>
               </label>
 
-              <label className="block">
-                <span className="mb-1 block font-medium tabular-nums">
-                  {t.ttsSuite.speed}: {speed.toFixed(2)}x
-                </span>
-                <input
-                  type="range"
-                  min={0.5}
-                  max={2.0}
-                  step={0.05}
-                  value={speed}
-                  onChange={(e) => setSpeed(Number(e.target.value))}
-                  className="w-full accent-cyan-500"
-                />
-              </label>
+              <div className="grid grid-cols-2 gap-2">
+                <label className="block">
+                  <span className="mb-1 block font-medium tabular-nums">
+                    {t.ttsSuite.speed}: {speed.toFixed(2)}x
+                  </span>
+                  <input
+                    type="range"
+                    min={0.5}
+                    max={2.0}
+                    step={0.05}
+                    value={speed}
+                    onChange={(e) => setSpeed(Number(e.target.value))}
+                    className="w-full accent-cyan-500"
+                  />
+                </label>
 
-              <label className="block">
-                <span className="mb-1 block font-medium tabular-nums">
-                  {t.ttsSuite.pitch}: {pitch > 0 ? `+${pitch}` : pitch} st
-                </span>
-                <input
-                  type="range"
-                  min={-12}
-                  max={12}
-                  step={1}
-                  value={pitch}
-                  onChange={(e) => setPitch(Number(e.target.value))}
-                  className="w-full accent-violet-500"
-                />
-              </label>
+                <label className="block">
+                  <span className="mb-1 block font-medium tabular-nums">
+                    {t.ttsSuite.pitch}: {pitch > 0 ? `+${pitch}` : pitch} st
+                  </span>
+                  <input
+                    type="range"
+                    min={-12}
+                    max={12}
+                    step={1}
+                    value={pitch}
+                    onChange={(e) => setPitch(Number(e.target.value))}
+                    className="w-full accent-violet-500"
+                  />
+                </label>
+              </div>
             </div>
 
             {/* Waveform Preview Strip */}
             {lastWaveform.length > 0 && (
-              <div className="flex h-10 items-end gap-[2px] rounded-xl border border-zinc-200 bg-zinc-50 px-2 py-1.5 dark:border-zinc-800 dark:bg-[#09090B]">
+              <div className="flex h-9 items-end gap-[2px] rounded-xl border border-zinc-200 bg-zinc-50 px-2 py-1 dark:border-zinc-800 dark:bg-[#09090B]">
                 {lastWaveform.map((amp, i) => (
                   <div
                     key={i}
@@ -520,8 +690,9 @@ export const TextToAiSheet: React.FC<TextToAiSheetProps> = ({
             <div className="flex flex-wrap items-center gap-2">
               <button
                 type="button"
+                disabled={isBusy}
                 onClick={handlePreview5s}
-                className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-zinc-300 px-3.5 py-2 font-semibold hover:bg-zinc-100 dark:border-zinc-700 dark:hover:bg-zinc-800"
+                className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border border-zinc-300 px-3 py-1.5 font-semibold hover:bg-zinc-100 disabled:opacity-50 dark:border-zinc-700 dark:hover:bg-zinc-800"
               >
                 <Play className="h-3.5 w-3.5" />
                 {t.ttsSuite.preview5s}
@@ -529,8 +700,18 @@ export const TextToAiSheet: React.FC<TextToAiSheetProps> = ({
 
               <button
                 type="button"
-                onClick={() => runSynthesize()}
-                className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-zinc-300 px-3.5 py-2 font-semibold hover:bg-zinc-100 dark:border-zinc-700 dark:hover:bg-zinc-800"
+                onClick={handleStopPreview}
+                aria-label="Stop preview"
+                className="inline-flex min-h-[38px] items-center gap-1 rounded-xl border border-zinc-300 px-2.5 py-1.5 font-semibold hover:bg-zinc-100 dark:border-zinc-700 dark:hover:bg-zinc-800"
+              >
+                <Square className="h-3 w-3" />
+              </button>
+
+              <button
+                type="button"
+                disabled={isBusy}
+                onClick={() => synthesizeBestAudio()}
+                className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border border-zinc-300 px-3 py-1.5 font-semibold hover:bg-zinc-100 disabled:opacity-50 dark:border-zinc-700 dark:hover:bg-zinc-800"
               >
                 <RefreshCw className="h-3.5 w-3.5" />
                 {t.ttsSuite.generateSpeech}
@@ -538,8 +719,9 @@ export const TextToAiSheet: React.FC<TextToAiSheetProps> = ({
 
               <button
                 type="button"
+                disabled={isBusy}
                 onClick={() => handleAddToTimeline(false)}
-                className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl bg-cyan-600 px-4 py-2 font-semibold text-white hover:bg-cyan-500 dark:bg-cyan-500 dark:text-zinc-950"
+                className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl bg-cyan-600 px-3.5 py-1.5 font-semibold text-white hover:bg-cyan-500 disabled:opacity-50 dark:bg-cyan-500 dark:text-zinc-950"
               >
                 <Plus className="h-4 w-4" />
                 {t.ttsSuite.addToTimeline}
@@ -547,8 +729,9 @@ export const TextToAiSheet: React.FC<TextToAiSheetProps> = ({
 
               <button
                 type="button"
+                disabled={isBusy}
                 onClick={() => handleAddToTimeline(true)}
-                className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl bg-violet-600 px-4 py-2 font-semibold text-white hover:bg-violet-500"
+                className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl bg-violet-600 px-3.5 py-1.5 font-semibold text-white hover:bg-violet-500 disabled:opacity-50"
               >
                 <Captions className="h-4 w-4" />
                 {t.ttsSuite.addWithCaptions}
@@ -556,8 +739,9 @@ export const TextToAiSheet: React.FC<TextToAiSheetProps> = ({
 
               <button
                 type="button"
+                disabled={isBusy}
                 onClick={handleDownloadWav}
-                className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-zinc-300 px-3 py-2 font-semibold hover:bg-zinc-100 dark:border-zinc-700 dark:hover:bg-zinc-800"
+                className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border border-zinc-300 px-3 py-1.5 font-semibold hover:bg-zinc-100 disabled:opacity-50 dark:border-zinc-700 dark:hover:bg-zinc-800"
               >
                 <Download className="h-3.5 w-3.5" />
                 {t.ttsSuite.downloadAudio}
@@ -697,8 +881,9 @@ export const TextToAiSheet: React.FC<TextToAiSheetProps> = ({
             />
             <button
               type="button"
+              disabled={isBusy}
               onClick={handleGenerateDialogueTimeline}
-              className="inline-flex min-h-[40px] items-center gap-2 rounded-xl bg-violet-600 px-4 py-2 font-semibold text-white"
+              className="inline-flex min-h-[40px] items-center gap-2 rounded-xl bg-violet-600 px-4 py-2 font-semibold text-white disabled:opacity-50"
             >
               <Users className="h-4 w-4" />
               Synthesize Multi-Voice Dialogue to Timeline
@@ -735,7 +920,7 @@ export const TextToAiSheet: React.FC<TextToAiSheetProps> = ({
                   onChange={(e) => setVoiceChanger(e.target.value as VoiceChangerPreset)}
                   className="mt-1 w-full rounded-lg border border-zinc-300 bg-zinc-50 px-2 py-1.5 dark:border-zinc-700 dark:bg-[#222228]"
                 >
-                  <option value="none">Natural (None)</option>
+                  <option value="none">Natural Human (None)</option>
                   <option value="deep">Deep Bass</option>
                   <option value="chipmunk">High / Chipmunk</option>
                   <option value="robot">Robotic</option>
@@ -775,7 +960,7 @@ export const TextToAiSheet: React.FC<TextToAiSheetProps> = ({
             </div>
 
             <div className="space-y-2 rounded-xl border border-zinc-200 p-3 dark:border-zinc-800">
-              <p className="font-semibold">Offline Audio Export Spec</p>
+              <p className="font-semibold">Audio Export Spec</p>
               <label className="block">
                 <span>{t.ttsSuite.sampleRate}</span>
                 <select

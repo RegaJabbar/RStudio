@@ -217,6 +217,15 @@ export interface MediaAsset {
   objectUrl?: string;
 }
 
+export interface AdSenseSettings {
+  adsEnabled: boolean;
+  adsensePublisherId: string; // e.g. ca-pub-1234567890123456
+  adsenseBannerSlotId: string;
+  adsenseExportSlotId: string;
+  admobAppId?: string;
+  adsTestPreview: boolean;
+}
+
 export interface AppSettings {
   theme: AppTheme;
   language: AppLanguage;
@@ -224,4 +233,5 @@ export interface AppSettings {
   autoSaveDrafts: boolean;
   defaultResolution: ResolutionPreset;
   defaultFps: FpsOption;
+  adSettings: AdSenseSettings;
 }

@@ -5,7 +5,9 @@ import {
   createBlankProject,
   createDefaultClip,
   detectBeatMarkers,
+  duplicateClip,
   generateOfflineCaptionsFromAudio,
+  hitTestVisualClipAtPoint,
   interpolateClipTransformAtTime,
   reorderTrackOrder,
   splitClipAtTime,
@@ -127,4 +129,47 @@ test('evaluateClipAnimationTransform produces finite transforms across all prese
       assert.ok(Number.isFinite(res.scaleX) && Number.isFinite(res.opacity) && Number.isFinite(res.rotation));
     }
   }
+});
+
+test('hitTestVisualClipAtPoint prioritizes text/stickers over underlying video and effects, and duplicateClip clones cleanly', () => {
+  const proj = createBlankProject('Hit Test');
+  const video = createDefaultClip({
+    id: 'v1',
+    trackId: 'track_video',
+    type: 'video',
+    name: 'BG Video',
+    startTime: 0,
+    duration: 5,
+  });
+  const text = createDefaultClip({
+    id: 't1',
+    trackId: 'track_text',
+    type: 'text',
+    name: 'Title',
+    startTime: 0,
+    duration: 5,
+    textContent: 'HELLO',
+    transform: { x: 0, y: -0.2, scaleX: 1, scaleY: 1, rotation: 0, opacity: 1 },
+  });
+  const effect = createDefaultClip({
+    id: 'e1',
+    trackId: 'track_effect',
+    type: 'effect',
+    name: 'Glitch',
+    startTime: 0,
+    duration: 5,
+  });
+  proj.clips.push(video, effect, text);
+
+  // Tapping near text hits text, NOT full-screen effect or background video
+  const hitText = hitTestVisualClipAtPoint(proj, 1.0, 0, -0.2);
+  assert.equal(hitText?.id, 't1');
+
+  // Tapping far from text hits video (effect sits behind interactive priority)
+  const hitBg = hitTestVisualClipAtPoint(proj, 1.0, 0, 0.35);
+  assert.equal(hitBg?.id, 'v1');
+
+  const dup = duplicateClip(proj, 't1');
+  assert.equal(dup.project.clips.length, 4);
+  assert.ok(dup.newClipId);
 });

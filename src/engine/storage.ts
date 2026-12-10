@@ -21,13 +21,29 @@ export const DEFAULT_SETTINGS: AppSettings = {
   autoSaveDrafts: true,
   defaultResolution: '1080p',
   defaultFps: 30,
+  adSettings: {
+    adsEnabled: false,
+    adsensePublisherId: '',
+    adsenseBannerSlotId: '',
+    adsenseExportSlotId: '',
+    admobAppId: '',
+    adsTestPreview: false,
+  },
 };
 
 export function loadSettings(): AppSettings {
   try {
     const raw = localStorage.getItem(SETTINGS_KEY);
     if (!raw) return DEFAULT_SETTINGS;
-    return { ...DEFAULT_SETTINGS, ...JSON.parse(raw) };
+    const parsed = JSON.parse(raw) as Partial<AppSettings>;
+    return {
+      ...DEFAULT_SETTINGS,
+      ...parsed,
+      adSettings: {
+        ...DEFAULT_SETTINGS.adSettings,
+        ...(parsed.adSettings || {}),
+      },
+    };
   } catch {
     return DEFAULT_SETTINGS;
   }

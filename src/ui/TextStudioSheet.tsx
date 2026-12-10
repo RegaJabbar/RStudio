@@ -1,7 +1,8 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   BookmarkPlus,
   Captions,
+  Check,
   Languages,
   Mic,
   Music,
@@ -40,7 +41,7 @@ interface TextStudioSheetProps {
   customPresets: CustomTextPreset[];
   onClose: () => void;
   onAddClips: (clips: Clip[]) => void;
-  onUpdateClip: (clipId: string, patch: Partial<Clip>) => void;
+  onUpdateClip: (clipId: string, patch: Partial<Clip>, recordHistory?: boolean) => void;
   onAddCustomFont: (font: CustomFontAsset) => void;
   onSavePreset: (preset: CustomTextPreset) => void;
   onOpenTtsWithText: (text: string) => void;
@@ -52,6 +53,7 @@ const TEXT_TEMPLATES: Array<{
   category: string;
   sample: string;
   style: Partial<TextStyleConfig>;
+  y?: number;
   inId?: string;
 }> = [
   {
@@ -60,6 +62,7 @@ const TEXT_TEMPLATES: Array<{
     category: 'Social Hook',
     sample: 'WAIT FOR THE ENDING',
     style: { fontSize: 46, fontWeight: 800, color: '#FFFFFF', bgColor: '#06B6D4', bgOpacity: 0.9, bgRadius: 12, strokeWidth: 0 },
+    y: -0.22,
     inId: 'txt-pop-bounce',
   },
   {
@@ -68,14 +71,16 @@ const TEXT_TEMPLATES: Array<{
     category: 'Lower Third',
     sample: 'REGA JABBAR · DIRECTOR',
     style: { fontSize: 30, fontWeight: 700, color: '#F8FAFC', bgColor: '#141418', bgOpacity: 0.85, bgRadius: 6, strokeWidth: 0 },
+    y: 0.3,
     inId: 'txt-slide-reveal',
   },
   {
     id: 'tpl-neon-badge',
     name: 'Cyber Neon Badge',
     category: 'Badge',
-    sample: '60FPS ULTRA OFFLINE',
+    sample: 'RSTUDIO 60FPS',
     style: { fontSize: 38, fontWeight: 800, color: '#22D3EE', visualEffect: 'neon', glowIntensity: 20, glowColor: '#06B6D4', strokeWidth: 1.5, strokeColor: '#083344' },
+    y: 0,
     inId: 'in-glitch-in',
   },
   {
@@ -84,6 +89,7 @@ const TEXT_TEMPLATES: Array<{
     category: 'Title Card',
     sample: 'CHAPTER ONE: ORIGINS',
     style: { fontSize: 34, fontWeight: 600, letterSpacing: 4, color: '#F4F4F5', strokeWidth: 0, bgOpacity: 0 },
+    y: 0,
     inId: 'txt-typewriter',
   },
   {
@@ -92,9 +98,12 @@ const TEXT_TEMPLATES: Array<{
     category: 'Kinetic',
     sample: 'LEVEL UP!',
     style: { fontSize: 52, fontWeight: 900, color: '#FDE047', visualEffect: 'retro', strokeWidth: 3, strokeColor: '#09090B', curveRadius: 35 },
+    y: -0.1,
     inId: 'in-elastic-in',
   },
 ];
+
+const QUICK_SWATCHES = ['#FFFFFF', '#22D3EE', '#FDE047', '#F472B6', '#A78BFA', '#34D399', '#FB923C', '#09090B'];
 
 const BUILTIN_FONTS = [
   'Plus Jakarta Sans',
@@ -121,13 +130,19 @@ export const TextStudioSheet: React.FC<TextStudioSheetProps> = ({
 }) => {
   const [subTab, setSubTab] = useState<
     'add' | 'templates' | 'captions' | 'style' | 'anim' | 'fonts'
-  >(selectedTextClip ? 'style' : 'add');
+  >('add');
 
-  const [newText, setNewText] = useState('NEW STUDIO TITLE');
+  const [newText, setNewText] = useState('Tap to Edit Text');
   const [captionInput, setCaptionInput] = useState('');
   const [bilingualTarget, setBilingualTarget] = useState<'none' | 'ar' | 'ckb' | 'es' | 'fr' | 'tr'>('ar');
   const [presetName, setPresetName] = useState('');
   const fontFileInputRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    if (!selectedTextClip && (subTab === 'style' || subTab === 'anim')) {
+      setSubTab('add');
+    }
+  }, [selectedTextClip, subTab]);
 
   const style = selectedTextClip?.textStyle || createDefaultTextStyle();
 
@@ -138,40 +153,30 @@ export const TextStudioSheet: React.FC<TextStudioSheetProps> = ({
     });
   };
 
-  const handleAddPlainText = () => {
-    const text = newText.trim() || 'Studio Title';
+  const addNewTextClip = (
+    rawText: string,
+    customStyle?: Partial<TextStyleConfig>,
+    posY = 0,
+    inId?: string
+  ) => {
+    const clean = rawText.trim() || 'New Title';
     const clip = createDefaultClip({
       trackId: 'track_text',
       type: 'text',
-      name: text.slice(0, 18),
+      name: clean.slice(0, 18),
       startTime: Number(playhead.toFixed(2)),
       duration: 3.5,
-      textContent: text,
-      textStyle: createDefaultTextStyle(),
-      captionsWords: buildWordTimings(text, 3.5),
+      textContent: clean,
+      transform: { x: 0, y: posY, scaleX: 1, scaleY: 1, rotation: 0, opacity: 1 },
+      textStyle: { ...createDefaultTextStyle(), ...customStyle },
+      animation: inId ? { ...createDefaultAnimation(), inId, inDuration: 0.5 } : createDefaultAnimation(),
+      captionsWords: buildWordTimings(clean, 3.5),
     });
     onAddClips([clip]);
-    setSubTab('style');
   };
 
   const handleApplyTemplate = (tpl: (typeof TEXT_TEMPLATES)[number]) => {
-    const mergedStyle: TextStyleConfig = { ...createDefaultTextStyle(), ...tpl.style, templateId: tpl.id };
-    const clip = createDefaultClip({
-      trackId: 'track_text',
-      type: 'text',
-      name: tpl.name,
-      startTime: Number(playhead.toFixed(2)),
-      duration: 3.5,
-      textContent: tpl.sample,
-      textStyle: mergedStyle,
-      animation: {
-        ...createDefaultAnimation(),
-        inId: tpl.inId,
-        inDuration: 0.6,
-      },
-      captionsWords: buildWordTimings(tpl.sample, 3.5),
-    });
-    onAddClips([clip]);
+    addNewTextClip(tpl.sample, { ...tpl.style, templateId: tpl.id }, tpl.y ?? 0, tpl.inId);
   };
 
   const handleGenerateCaptions = (mode: 'captions' | 'lyrics') => {
@@ -215,16 +220,16 @@ export const TextStudioSheet: React.FC<TextStudioSheetProps> = ({
   };
 
   return (
-    <div className="flex max-h-[54vh] flex-col border-t border-zinc-200 bg-white dark:border-zinc-800 dark:bg-[#141418]">
+    <div className="flex max-h-[44dvh] flex-col border-t border-zinc-200 bg-white dark:border-zinc-800 dark:bg-[#141418]">
       {/* Top Sheet Header */}
-      <div className="flex items-center justify-between border-b border-zinc-200 px-3 py-2 dark:border-zinc-800">
-        <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+      <div className="flex items-center justify-between border-b border-zinc-200 px-3 py-1.5 dark:border-zinc-800">
+        <div className="flex items-center gap-1 overflow-x-auto no-scrollbar">
           {(
             [
               { id: 'add', label: t.textSuite.addText, icon: Plus },
+              { id: 'style', label: t.textSuite.styling, icon: Type },
               { id: 'templates', label: t.textSuite.templates, icon: Sparkles },
               { id: 'captions', label: t.textSuite.autoCaptions, icon: Captions },
-              { id: 'style', label: t.textSuite.styling, icon: Type },
               { id: 'anim', label: t.textSuite.animations, icon: Music },
               { id: 'fonts', label: `${t.textSuite.customFonts} & ${t.textSuite.presets}`, icon: Upload },
             ] as const
@@ -249,11 +254,12 @@ export const TextStudioSheet: React.FC<TextStudioSheetProps> = ({
         </div>
         <button
           type="button"
-          aria-label="Close text panel"
+          aria-label="Done editing text"
           onClick={onClose}
-          className="ml-2 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-zinc-500 hover:bg-zinc-100 dark:hover:bg-zinc-800"
+          className="ml-2 inline-flex h-8 shrink-0 items-center gap-1 rounded-lg bg-zinc-100 px-2.5 text-xs font-semibold text-zinc-700 hover:bg-zinc-200 dark:bg-zinc-800 dark:text-zinc-200"
         >
-          <X className="h-4 w-4" />
+          <Check className="h-3.5 w-3.5 text-cyan-500" />
+          <span>Done</span>
         </button>
       </div>
 
@@ -261,45 +267,143 @@ export const TextStudioSheet: React.FC<TextStudioSheetProps> = ({
       <div className="flex-1 overflow-y-auto p-3 text-xs">
         {subTab === 'add' && (
           <div className="space-y-3">
-            <label className="block font-medium text-zinc-700 dark:text-zinc-300">
-              Text Content
-              <textarea
-                rows={2}
-                value={selectedTextClip ? selectedTextClip.textContent || '' : newText}
-                onChange={(e) => {
-                  if (selectedTextClip) {
-                    onUpdateClip(selectedTextClip.id, {
-                      textContent: e.target.value,
-                      captionsWords: buildWordTimings(e.target.value, selectedTextClip.duration),
-                    });
-                  } else {
-                    setNewText(e.target.value);
-                  }
-                }}
-                className="mt-1.5 w-full rounded-xl border border-zinc-300 bg-zinc-50 p-2.5 text-sm text-zinc-950 dark:border-zinc-700 dark:bg-[#09090B] dark:text-zinc-100"
-              />
-            </label>
-
-            <div className="flex flex-wrap gap-2">
-              {!selectedTextClip && (
+            {/* Instant 1-Tap Text Presets */}
+            <div>
+              <p className="mb-1.5 text-[11px] font-semibold text-zinc-500">1-Tap Add Text Layer (Drag freely on screen)</p>
+              <div className="flex flex-wrap gap-1.5">
                 <button
                   type="button"
-                  onClick={handleAddPlainText}
-                  className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl bg-cyan-600 px-4 py-2 font-semibold text-white hover:bg-cyan-500 dark:bg-cyan-500 dark:text-zinc-950"
+                  onClick={() => addNewTextClip(newText || 'Main Title', { fontSize: 48, fontWeight: 800 }, 0)}
+                  className="inline-flex min-h-[36px] items-center gap-1 rounded-xl bg-cyan-600 px-3 py-1.5 font-semibold text-white hover:bg-cyan-500 dark:bg-cyan-500 dark:text-zinc-950"
                 >
-                  <Plus className="h-4 w-4" />
-                  {t.textSuite.addText}
+                  <Plus className="h-3.5 w-3.5" />
+                  <span>+ Add Title</span>
                 </button>
-              )}
-              <button
-                type="button"
-                onClick={() => onOpenTtsWithText(selectedTextClip?.textContent || newText)}
-                className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-violet-500/40 bg-violet-500/10 px-4 py-2 font-semibold text-violet-700 hover:bg-violet-500/20 dark:text-violet-300"
-              >
-                <Mic className="h-4 w-4" />
-                {t.textSuite.ttsDirect}
-              </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    addNewTextClip(
+                      'Your subtitle here',
+                      { fontSize: 32, bgOpacity: 0.72, bgColor: '#09090B', strokeWidth: 0 },
+                      0.28
+                    )
+                  }
+                  className="inline-flex min-h-[36px] items-center gap-1 rounded-xl border border-cyan-500/40 bg-cyan-500/10 px-3 py-1.5 font-semibold text-cyan-700 dark:text-cyan-300"
+                >
+                  <Plus className="h-3.5 w-3.5" />
+                  <span>+ Subtitle</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    addNewTextClip(
+                      'NEON HIGHLIGHT',
+                      { fontSize: 42, visualEffect: 'neon', glowIntensity: 18, glowColor: '#06B6D4', color: '#22D3EE' },
+                      0
+                    )
+                  }
+                  className="inline-flex min-h-[36px] items-center gap-1 rounded-xl border border-violet-500/40 bg-violet-500/10 px-3 py-1.5 font-semibold text-violet-700 dark:text-violet-300"
+                >
+                  <Sparkles className="h-3.5 w-3.5" />
+                  <span>+ Neon Tag</span>
+                </button>
+              </div>
             </div>
+
+            {selectedTextClip ? (
+              <div className="space-y-2.5 rounded-xl border border-cyan-500/35 bg-cyan-500/5 p-2.5">
+                <div className="flex items-center justify-between">
+                  <span className="font-semibold text-cyan-700 dark:text-cyan-300">
+                    Editing Selected Text: {selectedTextClip.name}
+                  </span>
+                  <span className="text-[10px] text-zinc-500">Drag on preview to move anywhere</span>
+                </div>
+                <textarea
+                  rows={2}
+                  aria-label="Edit selected text content"
+                  value={selectedTextClip.textContent || ''}
+                  onChange={(e) =>
+                    onUpdateClip(selectedTextClip.id, {
+                      textContent: e.target.value,
+                      name: (e.target.value || 'Text').slice(0, 18),
+                      captionsWords: buildWordTimings(e.target.value, selectedTextClip.duration),
+                    })
+                  }
+                  className="w-full rounded-xl border border-zinc-300 bg-white p-2.5 text-sm text-zinc-950 dark:border-zinc-700 dark:bg-[#09090B] dark:text-zinc-100"
+                />
+                {/* Quick Color Swatches + Size */}
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-1.5">
+                    {QUICK_SWATCHES.map((hex) => (
+                      <button
+                        key={hex}
+                        type="button"
+                        aria-label={`Text color ${hex}`}
+                        onClick={() => updateStyle({ color: hex })}
+                        style={{ backgroundColor: hex }}
+                        className={`h-6 w-6 rounded-full border-2 ${
+                          style.color.toUpperCase() === hex ? 'border-cyan-400 scale-110' : 'border-zinc-400/50'
+                        }`}
+                      />
+                    ))}
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <span className="text-[11px] font-medium">Size {style.fontSize}</span>
+                    <input
+                      type="range"
+                      min={18}
+                      max={90}
+                      value={style.fontSize}
+                      onChange={(e) => updateStyle({ fontSize: Number(e.target.value) })}
+                      className="w-24 accent-cyan-500"
+                    />
+                  </div>
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    onClick={() => onOpenTtsWithText(selectedTextClip.textContent || newText)}
+                    className="inline-flex min-h-[36px] items-center gap-1.5 rounded-xl border border-violet-500/40 bg-violet-500/10 px-3 py-1.5 font-semibold text-violet-700 dark:text-violet-300"
+                  >
+                    <Mic className="h-3.5 w-3.5" />
+                    {t.textSuite.ttsDirect}
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <div className="space-y-2.5">
+                <label className="block font-medium text-zinc-700 dark:text-zinc-300">
+                  Custom Text Content
+                  <textarea
+                    rows={2}
+                    aria-label="New text content"
+                    value={newText}
+                    onChange={(e) => setNewText(e.target.value)}
+                    placeholder="Type your text here..."
+                    className="mt-1.5 w-full rounded-xl border border-zinc-300 bg-zinc-50 p-2.5 text-sm text-zinc-950 dark:border-zinc-700 dark:bg-[#09090B] dark:text-zinc-100"
+                  />
+                </label>
+
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    onClick={() => addNewTextClip(newText)}
+                    className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl bg-cyan-600 px-4 py-2 font-semibold text-white hover:bg-cyan-500 dark:bg-cyan-500 dark:text-zinc-950"
+                  >
+                    <Plus className="h-4 w-4" />
+                    {t.textSuite.addText}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onOpenTtsWithText(newText)}
+                    className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-violet-500/40 bg-violet-500/10 px-4 py-2 font-semibold text-violet-700 hover:bg-violet-500/20 dark:text-violet-300"
+                  >
+                    <Mic className="h-4 w-4" />
+                    {t.textSuite.ttsDirect}
+                  </button>
+                </div>
+              </div>
+            )}
           </div>
         )}
 
@@ -333,7 +437,7 @@ export const TextStudioSheet: React.FC<TextStudioSheetProps> = ({
               rows={2}
               value={captionInput}
               onChange={(e) => setCaptionInput(e.target.value)}
-              placeholder="Optional: paste spoken dialogue or lyrics to auto-time across clips (leave blank for automatic acoustic transcript)."
+              placeholder="Optional: paste spoken dialogue or lyrics to auto-time across clips."
               className="w-full rounded-xl border border-zinc-300 bg-zinc-50 p-2.5 text-xs text-zinc-950 dark:border-zinc-700 dark:bg-[#09090B] dark:text-zinc-100"
             />
             <div className="flex flex-wrap items-center gap-2">
@@ -512,7 +616,17 @@ export const TextStudioSheet: React.FC<TextStudioSheetProps> = ({
               </div>
             </div>
           ) : (
-            <p className="text-zinc-500">Add or select a text clip on the timeline to style it.</p>
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-dashed border-zinc-300 p-3 dark:border-zinc-700">
+              <p className="text-zinc-500">Add or select a text clip first to customize fonts & styling.</p>
+              <button
+                type="button"
+                onClick={() => addNewTextClip('New Studio Title')}
+                className="inline-flex items-center gap-1 rounded-xl bg-cyan-600 px-3 py-1.5 font-semibold text-white"
+              >
+                <Plus className="h-3.5 w-3.5" />
+                Add Text Now
+              </button>
+            </div>
           )
         )}
 

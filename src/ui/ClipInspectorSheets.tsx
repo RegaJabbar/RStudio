@@ -59,8 +59,8 @@ export const ClipInspectorSheets: React.FC<ClipInspectorSheetsProps> = ({
   if (!panel) return null;
 
   return (
-    <div className="flex max-h-[46vh] flex-col border-t border-zinc-200 bg-white dark:border-zinc-800 dark:bg-[#141418]">
-      <div className="flex items-center justify-between border-b border-zinc-200 px-3 py-2 dark:border-zinc-800">
+    <div className="flex max-h-[40dvh] flex-col border-t border-zinc-200 bg-white dark:border-zinc-800 dark:bg-[#141418]">
+      <div className="flex items-center justify-between border-b border-zinc-200 px-3 py-1.5 dark:border-zinc-800">
         <span className="text-xs font-semibold capitalize text-zinc-900 dark:text-zinc-100">
           {panel === 'motionBlur' ? 'Motion Blur' : panel}
         </span>

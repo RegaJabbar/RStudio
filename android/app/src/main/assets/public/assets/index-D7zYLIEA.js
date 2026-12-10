@@ -11677,7 +11677,15 @@ var TRANSLATIONS = {
 			versionLabel: "App Version",
 			versionValue: "0.1.0",
 			createdBy: "Created by Rega Jabbar",
-			freeForYou: "Free for you"
+			freeForYou: "Free for you",
+			adsSection: "Monetization & Google AdSense",
+			adsDesc: "Connect your Google AdSense account to show ads when users are online and earn revenue from your app.",
+			enableAds: "Enable Google AdSense Ads",
+			publisherId: "AdSense Publisher ID (ca-pub-...)",
+			bannerSlotId: "Home Banner Ad Unit Slot ID",
+			exportSlotId: "Export Screen Ad Unit Slot ID",
+			adsTestPreview: "Preview Ad Layout Offline",
+			saveAdsBtn: "Save & Connect AdSense"
 		},
 		editor: {
 			draftSaved: "Draft Saved",
@@ -11839,7 +11847,15 @@ var TRANSLATIONS = {
 			versionLabel: "وەشانی ئەپ",
 			versionValue: "0.1.0",
 			createdBy: "Created by Rega Jabbar",
-			freeForYou: "Free for you"
+			freeForYou: "Free for you",
+			adsSection: "قازانج و Google AdSense",
+			adsDesc: "هەژماری Google AdSense ببەستەوە بۆ پیشاندانی ڕیکلام لە کاتی بوونی ئینتەرنێت و بەدەستهێنانی داهات.",
+			enableAds: "چالاککردنی ڕیکلامەکانی AdSense",
+			publisherId: "ناسنامەی بڵاوکەرەوە (ca-pub-...)",
+			bannerSlotId: "کۆدی شوێنی ڕیکلامی سەرەکی",
+			exportSlotId: "کۆدی شوێنی ڕیکلامی هەناردەکردن",
+			adsTestPreview: "پیشاندانی تاقیکاری ڕیکلام بە ئۆفلاین",
+			saveAdsBtn: "پاشەکەوت و بەستنەوەی AdSense"
 		},
 		editor: {
 			draftSaved: "ڕەشنووس پاشەکەوت کرا",
@@ -12001,7 +12017,15 @@ var TRANSLATIONS = {
 			versionLabel: "إصدار التطبيق",
 			versionValue: "0.1.0",
 			createdBy: "Created by Rega Jabbar",
-			freeForYou: "Free for you"
+			freeForYou: "Free for you",
+			adsSection: "تحقيق الدخل و Google AdSense",
+			adsDesc: "اربط حساب Google AdSense لعرض الإعلانات عند توفر الإنترنت وكسب الأرباح من التطبيق.",
+			enableAds: "تفعيل إعلانات Google AdSense",
+			publisherId: "معرّف الناشر (ca-pub-...)",
+			bannerSlotId: "معرّف وحدة إعلان الشاشة الرئيسية",
+			exportSlotId: "معرّف وحدة إعلان شاشة التصدير",
+			adsTestPreview: "معاينة أماكن الإعلانات أوفلاين",
+			saveAdsBtn: "حفظ وربط AdSense"
 		},
 		editor: {
 			draftSaved: "تم حفظ المسودة",
@@ -12617,6 +12641,82 @@ function deleteClip(project, clipId) {
 		clips: project.clips.filter((c) => c.id !== clipId)
 	};
 }
+function duplicateClip(project, clipId) {
+	const src = project.clips.find((c) => c.id === clipId);
+	if (!src) return {
+		project,
+		newClipId: null
+	};
+	const newId = uid("clip");
+	const offsetStart = Number((src.startTime + Math.min(.4, src.duration * .25)).toFixed(2));
+	const copy = {
+		...src,
+		id: newId,
+		name: `${src.name} (Copy)`,
+		startTime: offsetStart,
+		transform: {
+			...src.transform,
+			x: src.type === "text" || src.type === "sticker" || src.type === "overlay" ? Number((src.transform.x + .05).toFixed(3)) : src.transform.x,
+			y: src.type === "text" || src.type === "sticker" || src.type === "overlay" ? Number((src.transform.y + .05).toFixed(3)) : src.transform.y
+		},
+		keyframes: src.keyframes.map((k) => ({
+			...k,
+			id: uid("kf")
+		})),
+		textStyle: src.textStyle ? { ...src.textStyle } : void 0,
+		adjust: { ...src.adjust },
+		cutout: { ...src.cutout },
+		speed: {
+			...src.speed,
+			curvePoints: [...src.speed.curvePoints]
+		},
+		animation: { ...src.animation }
+	};
+	return {
+		newClipId: newId,
+		project: {
+			...project,
+			updatedAt: Date.now(),
+			clips: [...project.clips, copy]
+		}
+	};
+}
+/**
+* Picks the topmost active visual clip under normalized pointer coordinates (nx, ny in -0.5..0.5).
+* Topmost layers (lowest track.order: effect -> sticker -> text -> overlay -> video) are tested first!
+*/
+function hitTestVisualClipAtPoint(project, playhead, nx, ny, renderedBoxes) {
+	const trackOrderMap = /* @__PURE__ */ new Map();
+	project.tracks.forEach((tr) => trackOrderMap.set(tr.id, tr.order));
+	const layerPriority = (clip) => {
+		if (clip.type === "effect") return 1e3 + (trackOrderMap.get(clip.trackId) ?? 0);
+		return trackOrderMap.get(clip.trackId) ?? 99;
+	};
+	const activeTopDown = project.clips.filter((c) => {
+		if (c.type === "audio") return false;
+		if (project.tracks.find((t) => t.id === c.trackId)?.muted) return false;
+		return playhead >= c.startTime && playhead <= c.startTime + c.duration;
+	}).sort((a, b) => layerPriority(a) - layerPriority(b));
+	if (activeTopDown.length === 0) return null;
+	for (const clip of activeTopDown) {
+		const box = renderedBoxes?.get(clip.id);
+		if (box) {
+			const dx = nx - box.cx;
+			const dy = ny - box.cy;
+			const cos = Math.cos(-(box.rotRad || 0));
+			const sin = Math.sin(-(box.rotRad || 0));
+			const lx = dx * cos - dy * sin;
+			const ly = dx * sin + dy * cos;
+			const pad = clip.type === "text" || clip.type === "sticker" ? .04 : .01;
+			if (Math.abs(lx) <= box.halfW + pad && Math.abs(ly) <= box.halfH + pad) return clip;
+		} else {
+			const defaultHalfW = clip.type === "text" ? .34 * Math.abs(clip.transform.scaleX) : clip.type === "sticker" ? .2 * Math.abs(clip.transform.scaleX) : clip.type === "overlay" ? .25 * Math.abs(clip.transform.scaleX) : .5;
+			const defaultHalfH = clip.type === "text" ? .14 * Math.abs(clip.transform.scaleY) : clip.type === "sticker" ? .14 * Math.abs(clip.transform.scaleY) : clip.type === "overlay" ? .25 * Math.abs(clip.transform.scaleY) : .5;
+			if (Math.abs(nx - clip.transform.x) <= defaultHalfW && Math.abs(ny - clip.transform.y) <= defaultHalfH) return clip;
+		}
+	}
+	return null;
+}
 function reorderTrackOrder(project, trackId, direction) {
 	const sorted = [...project.tracks].sort((a, b) => a.order - b.order);
 	const idx = sorted.findIndex((t) => t.id === trackId);
@@ -12735,6 +12835,17 @@ function interpolateClipTransformAtTime(clip, localTime) {
 		else base[prop] = val;
 	}
 	return base;
+}
+function getSpeedMultiplierAtProgress(speed, progress01) {
+	const t = Math.min(1, Math.max(0, progress01));
+	if (speed.curvePreset === "none" || speed.curvePoints.length < 2) return speed.rate;
+	const pts = [...speed.curvePoints].sort((a, b) => a.t - b.t);
+	for (let i = 0; i < pts.length - 1; i++) if (t >= pts[i].t && t <= pts[i + 1].t) {
+		const span = Math.max(1e-4, pts[i + 1].t - pts[i].t);
+		const local = (t - pts[i].t) / span;
+		return pts[i].speed + (pts[i + 1].speed - pts[i].speed) * local;
+	}
+	return speed.rate;
 }
 function detectBeatMarkers(waveform, duration) {
 	if (waveform.length < 3 || duration <= 0) return [];
@@ -12911,15 +13022,28 @@ var DEFAULT_SETTINGS = {
 	hapticsEnabled: true,
 	autoSaveDrafts: true,
 	defaultResolution: "1080p",
-	defaultFps: 30
+	defaultFps: 30,
+	adSettings: {
+		adsEnabled: false,
+		adsensePublisherId: "",
+		adsenseBannerSlotId: "",
+		adsenseExportSlotId: "",
+		admobAppId: "",
+		adsTestPreview: false
+	}
 };
 function loadSettings() {
 	try {
 		const raw = localStorage.getItem(SETTINGS_KEY);
 		if (!raw) return DEFAULT_SETTINGS;
+		const parsed = JSON.parse(raw);
 		return {
 			...DEFAULT_SETTINGS,
-			...JSON.parse(raw)
+			...parsed,
+			adSettings: {
+				...DEFAULT_SETTINGS.adSettings,
+				...parsed.adSettings || {}
+			}
 		};
 	} catch {
 		return DEFAULT_SETTINGS;
@@ -13097,13 +13221,19 @@ function createImageThumbnail(url) {
 function extractVideoMetadata(url) {
 	return new Promise((resolve) => {
 		const video = document.createElement("video");
-		video.preload = "metadata";
+		video.preload = "auto";
 		video.muted = true;
 		video.playsInline = true;
-		const fallback = () => resolve({
+		let settled = false;
+		const finish = (res) => {
+			if (settled) return;
+			settled = true;
+			resolve(res);
+		};
+		const guardTimer = setTimeout(() => finish({
 			duration: 6,
 			thumbnails: []
-		});
+		}), 4500);
 		video.onloadedmetadata = async () => {
 			const duration = Number.isFinite(video.duration) && video.duration > 0 ? Number(video.duration.toFixed(2)) : 6;
 			const thumbnails = [];
@@ -13113,30 +13243,41 @@ function extractVideoMetadata(url) {
 				c.height = 72;
 				const ctx = c.getContext("2d");
 				const stamps = [
-					.1,
+					.08,
 					duration * .35,
-					duration * .7
+					duration * .72
 				];
 				for (const t of stamps) await new Promise((res) => {
-					const onSeek = () => {
-						if (ctx) {
+					let done = false;
+					const capture = () => {
+						if (done) return;
+						done = true;
+						if (ctx && video.videoWidth > 0) {
 							ctx.drawImage(video, 0, 0, c.width, c.height);
-							thumbnails.push(c.toDataURL("image/jpeg", .6));
+							thumbnails.push(c.toDataURL("image/jpeg", .65));
 						}
 						res();
 					};
-					video.onseeked = onSeek;
-					video.currentTime = Math.min(duration - .05, Math.max(0, t));
-					setTimeout(res, 350);
+					video.onseeked = capture;
+					video.currentTime = Math.min(Math.max(0, duration - .05), Math.max(0, t));
+					setTimeout(capture, 450);
 				});
 			} catch {}
-			resolve({
+			clearTimeout(guardTimer);
+			finish({
 				duration,
 				thumbnails
 			});
 		};
-		video.onerror = fallback;
+		video.onerror = () => {
+			clearTimeout(guardTimer);
+			finish({
+				duration: 6,
+				thumbnails: []
+			});
+		};
 		video.src = url;
+		video.load();
 	});
 }
 async function extractAudioWaveform(file) {
@@ -13425,6 +13566,16 @@ var Check = createLucideIcon("check", [["path", {
 * This source code is licensed under the ISC license.
 * See the LICENSE file in the root directory of this source tree.
 */
+var ChevronLeft = createLucideIcon("chevron-left", [["path", {
+	d: "m15 18-6-6 6-6",
+	key: "1wnfg3"
+}]]);
+/**
+* @license lucide-react v0.546.0 - ISC
+*
+* This source code is licensed under the ISC license.
+* See the LICENSE file in the root directory of this source tree.
+*/
 var CircleCheck = createLucideIcon("circle-check", [["circle", {
 	cx: "12",
 	cy: "12",
@@ -13465,6 +13616,48 @@ var Crop = createLucideIcon("crop", [["path", {
 	d: "M18 22V8a2 2 0 0 0-2-2H2",
 	key: "7s9ehn"
 }]]);
+/**
+* @license lucide-react v0.546.0 - ISC
+*
+* This source code is licensed under the ISC license.
+* See the LICENSE file in the root directory of this source tree.
+*/
+var Crosshair = createLucideIcon("crosshair", [
+	["circle", {
+		cx: "12",
+		cy: "12",
+		r: "10",
+		key: "1mglay"
+	}],
+	["line", {
+		x1: "22",
+		x2: "18",
+		y1: "12",
+		y2: "12",
+		key: "l9bcsi"
+	}],
+	["line", {
+		x1: "6",
+		x2: "2",
+		y1: "12",
+		y2: "12",
+		key: "13hhkx"
+	}],
+	["line", {
+		x1: "12",
+		x2: "12",
+		y1: "6",
+		y2: "2",
+		key: "10w3f3"
+	}],
+	["line", {
+		x1: "12",
+		x2: "12",
+		y1: "22",
+		y2: "18",
+		key: "15g9kq"
+	}]
+]);
 /**
 * @license lucide-react v0.546.0 - ISC
 *
@@ -13791,6 +13984,26 @@ var Maximize2 = createLucideIcon("maximize-2", [
 * This source code is licensed under the ISC license.
 * See the LICENSE file in the root directory of this source tree.
 */
+var Megaphone = createLucideIcon("megaphone", [
+	["path", {
+		d: "M11 6a13 13 0 0 0 8.4-2.8A1 1 0 0 1 21 4v12a1 1 0 0 1-1.6.8A13 13 0 0 0 11 14H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2z",
+		key: "q8bfy3"
+	}],
+	["path", {
+		d: "M6 14a12 12 0 0 0 2.4 7.2 2 2 0 0 0 3.2-2.4A8 8 0 0 1 10 14",
+		key: "1853fq"
+	}],
+	["path", {
+		d: "M8 6v8",
+		key: "15ugcq"
+	}]
+]);
+/**
+* @license lucide-react v0.546.0 - ISC
+*
+* This source code is licensed under the ISC license.
+* See the LICENSE file in the root directory of this source tree.
+*/
 var Mic = createLucideIcon("mic", [
 	["path", {
 		d: "M12 19v3",
@@ -14067,6 +14280,46 @@ var Settings = createLucideIcon("settings", [["path", {
 * This source code is licensed under the ISC license.
 * See the LICENSE file in the root directory of this source tree.
 */
+var Share2 = createLucideIcon("share-2", [
+	["circle", {
+		cx: "18",
+		cy: "5",
+		r: "3",
+		key: "gq8acd"
+	}],
+	["circle", {
+		cx: "6",
+		cy: "12",
+		r: "3",
+		key: "w7nqdw"
+	}],
+	["circle", {
+		cx: "18",
+		cy: "19",
+		r: "3",
+		key: "1xt0gg"
+	}],
+	["line", {
+		x1: "8.59",
+		x2: "15.42",
+		y1: "13.51",
+		y2: "17.49",
+		key: "47mynk"
+	}],
+	["line", {
+		x1: "15.41",
+		x2: "8.59",
+		y1: "6.51",
+		y2: "10.49",
+		key: "1n3mei"
+	}]
+]);
+/**
+* @license lucide-react v0.546.0 - ISC
+*
+* This source code is licensed under the ISC license.
+* See the LICENSE file in the root directory of this source tree.
+*/
 var ShieldCheck = createLucideIcon("shield-check", [["path", {
 	d: "M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z",
 	key: "oel41y"
@@ -14216,6 +14469,20 @@ var Sparkles = createLucideIcon("sparkles", [
 		key: "6kqj1y"
 	}]
 ]);
+/**
+* @license lucide-react v0.546.0 - ISC
+*
+* This source code is licensed under the ISC license.
+* See the LICENSE file in the root directory of this source tree.
+*/
+var Square = createLucideIcon("square", [["rect", {
+	width: "18",
+	height: "18",
+	x: "3",
+	y: "3",
+	rx: "2",
+	key: "afitv7"
+}]]);
 /**
 * @license lucide-react v0.546.0 - ISC
 *
@@ -14593,11 +14860,87 @@ var require_react_jsx_runtime_production = /* @__PURE__ */ __commonJSMin(((expor
 	exports.jsx = jsxProd;
 	exports.jsxs = jsxProd;
 }));
-// src/ui/ProjectsHub.tsx
+// src/ui/AdSlot.tsx
 var import_jsx_runtime = (/* @__PURE__ */ __commonJSMin(((exports, module) => {
 	module.exports = require_react_jsx_runtime_production();
 })))();
-var ProjectsHub = ({ projects, t, defaultResolution, defaultFps, onOpenProject, onCreateProject, onDuplicateProject, onDeleteProject, onRenameProject }) => {
+function isValidAdSensePublisherId(pubId) {
+	return /^(ca-)?pub-\d{10,20}$/.test(pubId.trim());
+}
+var AdSlot = ({ adSettings, slotType, className = "" }) => {
+	const pushedRef = (0, import_react.useRef)(false);
+	const pubId = adSettings.adsensePublisherId.trim();
+	const normalizedPubId = pubId.startsWith("ca-") ? pubId : pubId ? `ca-${pubId}` : "";
+	const slotId = slotType === "export" ? adSettings.adsenseExportSlotId.trim() || adSettings.adsenseBannerSlotId.trim() : adSettings.adsenseBannerSlotId.trim();
+	const hasValidPub = isValidAdSensePublisherId(pubId);
+	const isOnline = typeof navigator !== "undefined" ? navigator.onLine : false;
+	const shouldServeLive = Boolean(adSettings.adsEnabled && hasValidPub && isOnline);
+	(0, import_react.useEffect)(() => {
+		if (!shouldServeLive || typeof document === "undefined") return;
+		const scriptId = "rstudio-adsense-script";
+		if (!document.getElementById(scriptId)) {
+			const s = document.createElement("script");
+			s.id = scriptId;
+			s.async = true;
+			s.crossOrigin = "anonymous";
+			s.src = `https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=${encodeURIComponent(normalizedPubId)}`;
+			document.head.appendChild(s);
+		}
+		if (!pushedRef.current) {
+			pushedRef.current = true;
+			try {
+				(window.adsbygoogle = window.adsbygoogle || []).push({});
+			} catch {}
+		}
+	}, [
+		shouldServeLive,
+		normalizedPubId,
+		slotId
+	]);
+	if (!adSettings.adsEnabled && !adSettings.adsTestPreview) return null;
+	if (adSettings.adsTestPreview) return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+		"data-testid": `ad-slot-preview-${slotType}`,
+		className: `flex items-center justify-between gap-3 rounded-xl border border-dashed border-amber-500/50 bg-amber-500/10 px-3.5 py-2.5 text-xs text-amber-800 dark:text-amber-200 ${className}`,
+		children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+			className: "flex items-center gap-2 min-w-0",
+			children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Megaphone, { className: "h-4 w-4 shrink-0 text-amber-500" }), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+				className: "min-w-0",
+				children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("p", {
+					className: "truncate font-semibold",
+					children: [
+						"Google AdSense ",
+						slotType === "export" ? "Export Card" : "Banner",
+						" Placement Preview"
+					]
+				}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("p", {
+					className: "truncate text-[10px] opacity-80",
+					children: [hasValidPub ? `Publisher: ${normalizedPubId}` : "Connect your ca-pub- Publisher ID in Settings", slotId ? ` · Slot: ${slotId}` : ""]
+				})]
+			})]
+		}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+			className: "shrink-0 rounded-md bg-amber-500/20 px-2 py-0.5 font-mono text-[10px] font-bold",
+			children: "AD TEST"
+		})]
+	});
+	if (!shouldServeLive) return null;
+	return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+		"data-testid": `ad-slot-live-${slotType}`,
+		className: `overflow-hidden rounded-xl border border-zinc-200/80 bg-white/80 p-1.5 text-center dark:border-zinc-800 dark:bg-[#141418] ${className}`,
+		children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
+			className: "mb-1 text-[9px] font-medium uppercase tracking-wider text-zinc-400",
+			children: "Sponsored"
+		}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("ins", {
+			className: "adsbygoogle block min-h-[60px] w-full",
+			style: { display: "block" },
+			"data-ad-client": normalizedPubId,
+			"data-ad-slot": slotId || "auto",
+			"data-ad-format": "auto",
+			"data-full-width-responsive": "true"
+		})]
+	});
+};
+// src/ui/ProjectsHub.tsx
+var ProjectsHub = ({ projects, t, defaultResolution, defaultFps, adSettings, onOpenProject, onCreateProject, onDuplicateProject, onDeleteProject, onRenameProject }) => {
 	const [showCreate, setShowCreate] = (0, import_react.useState)(false);
 	const [title, setTitle] = (0, import_react.useState)("");
 	const [ratio, setRatio] = (0, import_react.useState)("9:16");
@@ -14744,6 +15087,11 @@ var ProjectsHub = ({ projects, t, defaultResolution, defaultFps, onOpenProject, 
 						})
 					]
 				})]
+			}),
+			/* @__PURE__ */ (0, import_jsx_runtime.jsx)(AdSlot, {
+				adSettings,
+				slotType: "banner",
+				className: "mb-5"
 			}),
 			projects.length === 0 ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
 				className: "rounded-2xl border border-dashed border-zinc-300 bg-white/70 p-12 text-center dark:border-zinc-800 dark:bg-[#141418]",
@@ -14961,8 +15309,17 @@ var PWAInstallButton = () => {
 };
 // src/ui/SettingsView.tsx
 var SettingsView = ({ settings, t, onUpdateSettings }) => {
+	const [adSavedToast, setAdSavedToast] = (0, import_react.useState)(false);
 	const setTheme = (theme) => onUpdateSettings({ theme });
 	const setLanguage = (language) => onUpdateSettings({ language });
+	const ad = settings.adSettings;
+	const pubValid = isValidAdSensePublisherId(ad.adsensePublisherId);
+	const updateAd = (patch) => {
+		onUpdateSettings({ adSettings: {
+			...ad,
+			...patch
+		} });
+	};
 	return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
 		className: "mx-auto w-full max-w-3xl px-4 pb-28 pt-5 sm:px-6",
 		children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
@@ -15045,6 +15402,121 @@ var SettingsView = ({ settings, t, onUpdateSettings }) => {
 									children: item.label
 								})
 							}, item.code))
+						})
+					]
+				}),
+				/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("section", {
+					className: "rounded-2xl border border-zinc-200 bg-white p-5 dark:border-zinc-800 dark:bg-[#141418]",
+					children: [
+						/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+							className: "mb-3 flex items-center justify-between gap-2",
+							children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+								className: "flex items-center gap-2",
+								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Megaphone, { className: "h-4 w-4 text-amber-500" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("h2", {
+									className: "text-sm font-semibold text-zinc-950 dark:text-zinc-50",
+									children: t.settings.adsSection
+								})]
+							}), pubValid && ad.adsEnabled && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
+								className: "inline-flex items-center gap-1 rounded-lg bg-emerald-500/15 px-2 py-0.5 text-[11px] font-semibold text-emerald-700 dark:text-emerald-300",
+								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(CircleCheck, { className: "h-3 w-3" }), "Connected"]
+							})]
+						}),
+						/* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
+							className: "mb-3 text-xs leading-relaxed text-zinc-600 dark:text-zinc-400",
+							children: t.settings.adsDesc
+						}),
+						/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+							className: "space-y-3 text-xs",
+							children: [
+								/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("label", {
+									className: "flex min-h-[40px] cursor-pointer items-center justify-between gap-3",
+									children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+										className: "text-sm font-medium text-zinc-800 dark:text-zinc-200",
+										children: t.settings.enableAds
+									}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("input", {
+										type: "checkbox",
+										checked: ad.adsEnabled,
+										onChange: (e) => updateAd({ adsEnabled: e.target.checked }),
+										className: "h-5 w-5 accent-amber-500"
+									})]
+								}),
+								/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+									className: "grid gap-3 sm:grid-cols-2",
+									children: [
+										/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("label", {
+											className: "block",
+											children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+												className: "mb-1 block font-medium text-zinc-700 dark:text-zinc-300",
+												children: t.settings.publisherId
+											}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("input", {
+												type: "text",
+												value: ad.adsensePublisherId,
+												onChange: (e) => updateAd({ adsensePublisherId: e.target.value }),
+												placeholder: "ca-pub-1234567890123456",
+												className: "w-full rounded-xl border border-zinc-300 bg-zinc-50 px-3 py-2 font-mono text-xs text-zinc-950 dark:border-zinc-700 dark:bg-[#09090B] dark:text-zinc-100"
+											})]
+										}),
+										/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("label", {
+											className: "block",
+											children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+												className: "mb-1 block font-medium text-zinc-700 dark:text-zinc-300",
+												children: t.settings.bannerSlotId
+											}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("input", {
+												type: "text",
+												value: ad.adsenseBannerSlotId,
+												onChange: (e) => updateAd({ adsenseBannerSlotId: e.target.value }),
+												placeholder: "1234567890",
+												className: "w-full rounded-xl border border-zinc-300 bg-zinc-50 px-3 py-2 font-mono text-xs text-zinc-950 dark:border-zinc-700 dark:bg-[#09090B] dark:text-zinc-100"
+											})]
+										}),
+										/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("label", {
+											className: "block",
+											children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+												className: "mb-1 block font-medium text-zinc-700 dark:text-zinc-300",
+												children: t.settings.exportSlotId
+											}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("input", {
+												type: "text",
+												value: ad.adsenseExportSlotId,
+												onChange: (e) => updateAd({ adsenseExportSlotId: e.target.value }),
+												placeholder: "0987654321",
+												className: "w-full rounded-xl border border-zinc-300 bg-zinc-50 px-3 py-2 font-mono text-xs text-zinc-950 dark:border-zinc-700 dark:bg-[#09090B] dark:text-zinc-100"
+											})]
+										}),
+										/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("label", {
+											className: "flex min-h-[40px] cursor-pointer items-center justify-between gap-2 self-end rounded-xl border border-zinc-200 px-3 py-2 dark:border-zinc-800",
+											children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+												className: "font-medium text-zinc-800 dark:text-zinc-200",
+												children: t.settings.adsTestPreview
+											}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("input", {
+												type: "checkbox",
+												checked: ad.adsTestPreview,
+												onChange: (e) => updateAd({ adsTestPreview: e.target.checked }),
+												className: "h-4 w-4 accent-amber-500"
+											})]
+										})
+									]
+								}),
+								/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+									className: "flex flex-wrap items-center justify-between gap-2 pt-1",
+									children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+										className: "text-[11px] text-zinc-500",
+										children: "Ads load automatically only when online; video editing works offline anytime."
+									}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+										type: "button",
+										onClick: () => {
+											updateAd({ adsEnabled: true });
+											setAdSavedToast(true);
+											setTimeout(() => setAdSavedToast(false), 2500);
+										},
+										className: "min-h-[38px] rounded-xl bg-amber-500 px-4 py-1.5 font-semibold text-zinc-950 hover:bg-amber-400",
+										children: t.settings.saveAdsBtn
+									})]
+								}),
+								adSavedToast && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
+									className: "font-medium text-emerald-600 dark:text-emerald-400",
+									children: "Google AdSense settings saved!"
+								})
+							]
 						})
 					]
 				}),
@@ -16624,6 +17096,7 @@ function mapBlendMode(mode) {
 	}
 }
 function renderProjectFrame(ctx, width, height, opts) {
+	const hitBoxes = /* @__PURE__ */ new Map();
 	const { project, playhead, selectedClipId, mediaElements, showSnapGuides, hideSelectionOverlay } = opts;
 	ctx.save();
 	ctx.clearRect(0, 0, width, height);
@@ -16737,6 +17210,14 @@ function renderProjectFrame(ctx, width, height, opts) {
 			drawEffectLayer(ctx, clip.effectKind || "rgb-glitch", localTime, width, height);
 		}
 		ctx.restore();
+		hitBoxes.set(clip.id, {
+			clipId: clip.id,
+			cx: cx / width - .5,
+			cy: cy / height - .5,
+			halfW: Math.max(.14, boxW * Math.abs(sx) / (2 * width) + .03),
+			halfH: Math.max(.09, boxH * Math.abs(sy) / (2 * height) + .03),
+			rotRad
+		});
 		if (clip.id === selectedClipId) selectedBounds = {
 			cx,
 			cy,
@@ -16794,6 +17275,7 @@ function renderProjectFrame(ctx, width, height, opts) {
 		ctx.restore();
 	}
 	ctx.restore();
+	return hitBoxes;
 }
 var chromaScratchCanvas = null;
 function parseHexColor(hex) {
@@ -17192,9 +17674,16 @@ function drawEffectLayer(ctx, kind, t, width, height) {
 	ctx.restore();
 }
 // src/ui/InteractiveCanvas.tsx
-var InteractiveCanvas = ({ project, playhead, isPlaying, selectedClipId, mediaMap, hapticsEnabled, isFullscreen, onSelectClip, onUpdateClipTransform }) => {
+var InteractiveCanvas = ({ project, playhead, isPlaying, selectedClipId, mediaMap, hapticsEnabled, isFullscreen, onSelectClip, onGestureStart, onUpdateClipTransform, onEditTextClip, onDuplicateClip, onDeleteClip }) => {
 	const canvasRef = (0, import_react.useRef)(null);
 	const mediaElementsRef = (0, import_react.useRef)(/* @__PURE__ */ new Map());
+	const hitBoxesRef = (0, import_react.useRef)(/* @__PURE__ */ new Map());
+	const activePointersRef = (0, import_react.useRef)(/* @__PURE__ */ new Map());
+	const lastTapRef = (0, import_react.useRef)({
+		clipId: "",
+		ts: 0
+	});
+	const pinchStartRef = (0, import_react.useRef)(null);
 	const dragStateRef = (0, import_react.useRef)(null);
 	const [snapGuides, setSnapGuides] = (0, import_react.useState)({});
 	const dims = getCanvasDimensions(project.aspectRatio);
@@ -17209,7 +17698,6 @@ var InteractiveCanvas = ({ project, playhead, isPlaying, selectedClipId, mediaMa
 			} else if (asset.kind === "video") {
 				const vid = document.createElement("video");
 				vid.src = asset.objectUrl;
-				vid.muted = true;
 				vid.playsInline = true;
 				vid.preload = "auto";
 				map.set(id, vid);
@@ -17222,9 +17710,16 @@ var InteractiveCanvas = ({ project, playhead, isPlaying, selectedClipId, mediaMa
 			if (!clip.mediaId) return;
 			const el = mediaElementsRef.current.get(clip.mediaId);
 			if (el instanceof HTMLVideoElement) {
-				if (playhead >= clip.startTime && playhead <= clip.startTime + clip.duration) {
+				const track = project.tracks.find((t) => t.id === clip.trackId);
+				if (!track?.muted && playhead >= clip.startTime && playhead <= clip.startTime + clip.duration) {
+					const progress = clip.duration > 0 ? (playhead - clip.startTime) / clip.duration : 0;
+					const speedMult = getSpeedMultiplierAtProgress(clip.speed, progress);
+					const targetRate = Math.max(.25, Math.min(4, speedMult));
+					if (Math.abs(el.playbackRate - targetRate) > .05) el.playbackRate = targetRate;
+					el.muted = clip.muted || Boolean(track?.muted) || clip.volume <= .01;
+					el.volume = Math.max(0, Math.min(1, clip.volume));
 					const targetTime = Math.max(0, clip.inPoint + (playhead - clip.startTime) * clip.speed.rate);
-					if (Math.abs(el.currentTime - targetTime) > .16) el.currentTime = targetTime;
+					if (Math.abs(el.currentTime - targetTime) > .22) el.currentTime = targetTime;
 					if (isPlaying && el.paused) el.play().catch(() => {});
 					else if (!isPlaying && !el.paused) el.pause();
 				} else if (!el.paused) el.pause();
@@ -17233,14 +17728,15 @@ var InteractiveCanvas = ({ project, playhead, isPlaying, selectedClipId, mediaMa
 	}, [
 		playhead,
 		isPlaying,
-		project.clips
+		project.clips,
+		project.tracks
 	]);
 	(0, import_react.useEffect)(() => {
 		const canvas = canvasRef.current;
 		if (!canvas) return;
 		const ctx = canvas.getContext("2d");
 		if (!ctx) return;
-		renderProjectFrame(ctx, dims.width, dims.height, {
+		hitBoxesRef.current = renderProjectFrame(ctx, dims.width, dims.height, {
 			project,
 			playhead,
 			selectedClipId,
@@ -17258,43 +17754,107 @@ var InteractiveCanvas = ({ project, playhead, isPlaying, selectedClipId, mediaMa
 		snapGuides
 	]);
 	const selectedClip = project.clips.find((c) => c.id === selectedClipId) || null;
+	const getPinchMetrics = (p1, p2) => {
+		const dx = p2.x - p1.x;
+		const dy = p2.y - p1.y;
+		return {
+			dist: Math.max(10, Math.hypot(dx, dy)),
+			angle: Math.atan2(dy, dx) * 180 / Math.PI
+		};
+	};
 	const handlePointerDown = (e) => {
 		const canvas = canvasRef.current;
 		if (!canvas) return;
+		e.preventDefault();
+		canvas.setPointerCapture(e.pointerId);
+		activePointersRef.current.set(e.pointerId, {
+			x: e.clientX,
+			y: e.clientY
+		});
+		if (activePointersRef.current.size === 2) {
+			const pts = Array.from(activePointersRef.current.values());
+			const targetClip = (selectedClip && selectedClip.type !== "audio" ? selectedClip : null) || hitTestVisualClipAtPoint(project, playhead, 0, 0, hitBoxesRef.current);
+			if (targetClip) {
+				dragStateRef.current = null;
+				onGestureStart?.();
+				const m = getPinchMetrics(pts[0], pts[1]);
+				pinchStartRef.current = {
+					clipId: targetClip.id,
+					dist: m.dist,
+					angle: m.angle,
+					origScale: targetClip.transform.scaleX,
+					origRotation: targetClip.transform.rotation
+				};
+			}
+			return;
+		}
 		const rect = canvas.getBoundingClientRect();
-		const nx = (e.clientX - rect.left) / rect.width - .5;
-		const ny = (e.clientY - rect.top) / rect.height - .5;
-		const activeVisual = project.clips.filter((c) => c.type !== "audio" && playhead >= c.startTime && playhead <= c.startTime + c.duration).reverse();
-		let hit = activeVisual.find((c) => c.id === selectedClipId);
-		if (!hit) hit = activeVisual.find((c) => Math.abs(c.transform.x - nx) < .25 && Math.abs(c.transform.y - ny) < .25) || activeVisual[0];
+		const hit = hitTestVisualClipAtPoint(project, playhead, (e.clientX - rect.left) / rect.width - .5, (e.clientY - rect.top) / rect.height - .5, hitBoxesRef.current);
 		if (!hit) {
 			onSelectClip(null);
 			return;
 		}
+		const now = Date.now();
+		if (hit.type === "text" && lastTapRef.current.clipId === hit.id && now - lastTapRef.current.ts < 360) {
+			lastTapRef.current = {
+				clipId: "",
+				ts: 0
+			};
+			onSelectClip(hit.id);
+			onEditTextClip?.(hit.id);
+			return;
+		}
+		lastTapRef.current = {
+			clipId: hit.id,
+			ts: now
+		};
 		onSelectClip(hit.id);
-		canvas.setPointerCapture(e.pointerId);
+		onGestureStart?.();
 		dragStateRef.current = {
 			clipId: hit.id,
 			startX: e.clientX,
 			startY: e.clientY,
 			origX: hit.transform.x,
 			origY: hit.transform.y,
+			moved: false,
 			snappedX: false,
 			snappedY: false
 		};
 	};
 	const handlePointerMove = (e) => {
-		const drag = dragStateRef.current;
 		const canvas = canvasRef.current;
-		if (!drag || !canvas) return;
+		if (!canvas) return;
+		if (activePointersRef.current.has(e.pointerId)) activePointersRef.current.set(e.pointerId, {
+			x: e.clientX,
+			y: e.clientY
+		});
+		if (activePointersRef.current.size === 2 && pinchStartRef.current) {
+			const pts = Array.from(activePointersRef.current.values());
+			const m = getPinchMetrics(pts[0], pts[1]);
+			const ratio = m.dist / pinchStartRef.current.dist;
+			const nextScale = Math.min(3.5, Math.max(.25, Number((pinchStartRef.current.origScale * ratio).toFixed(2))));
+			let dAngle = m.angle - pinchStartRef.current.angle;
+			if (dAngle > 180) dAngle -= 360;
+			if (dAngle < -180) dAngle += 360;
+			const nextRot = Math.round(pinchStartRef.current.origRotation + dAngle);
+			onUpdateClipTransform(pinchStartRef.current.clipId, {
+				scaleX: nextScale,
+				scaleY: nextScale,
+				rotation: nextRot
+			}, false);
+			return;
+		}
+		const drag = dragStateRef.current;
+		if (!drag) return;
 		const rect = canvas.getBoundingClientRect();
-		const dx = (e.clientX - drag.startX) / rect.width;
-		const dy = (e.clientY - drag.startY) / rect.height;
-		let nextX = drag.origX + dx;
-		let nextY = drag.origY + dy;
+		const dx = (e.clientX - drag.startX) / Math.max(1, rect.width);
+		const dy = (e.clientY - drag.startY) / Math.max(1, rect.height);
+		if (Math.abs(dx) > .004 || Math.abs(dy) > .004) drag.moved = true;
+		let nextX = Math.max(-.92, Math.min(.92, drag.origX + dx));
+		let nextY = Math.max(-.92, Math.min(.92, drag.origY + dy));
 		let guideX = false;
 		let guideY = false;
-		if (Math.abs(nextX) < .03) {
+		if (Math.abs(nextX) < .025) {
 			nextX = 0;
 			guideX = true;
 			if (!drag.snappedX) {
@@ -17302,7 +17862,7 @@ var InteractiveCanvas = ({ project, playhead, isPlaying, selectedClipId, mediaMa
 				drag.snappedX = true;
 			}
 		} else drag.snappedX = false;
-		if (Math.abs(nextY) < .03) {
+		if (Math.abs(nextY) < .025) {
 			nextY = 0;
 			guideY = true;
 			if (!drag.snappedY) {
@@ -17317,100 +17877,149 @@ var InteractiveCanvas = ({ project, playhead, isPlaying, selectedClipId, mediaMa
 		onUpdateClipTransform(drag.clipId, {
 			x: Number(nextX.toFixed(3)),
 			y: Number(nextY.toFixed(3))
-		});
+		}, false);
 	};
-	const handlePointerUp = () => {
-		dragStateRef.current = null;
-		setSnapGuides({});
+	const handlePointerUp = (e) => {
+		activePointersRef.current.delete(e.pointerId);
+		if (activePointersRef.current.size < 2) pinchStartRef.current = null;
+		if (activePointersRef.current.size === 0) {
+			dragStateRef.current = null;
+			setSnapGuides({});
+		}
 	};
 	const handleWheel = (e) => {
 		if (!selectedClip || selectedClip.type === "audio") return;
 		e.preventDefault();
 		const delta = e.deltaY < 0 ? .06 : -.06;
-		const nextScale = Math.min(3, Math.max(.2, Number((selectedClip.transform.scaleX + delta).toFixed(2))));
+		const nextScale = Math.min(3.5, Math.max(.2, Number((selectedClip.transform.scaleX + delta).toFixed(2))));
 		onUpdateClipTransform(selectedClip.id, {
 			scaleX: nextScale,
 			scaleY: nextScale
-		});
+		}, true);
 	};
 	return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-		className: `relative flex w-full items-center justify-center overflow-hidden bg-zinc-100 dark:bg-[#09090B] ${isFullscreen ? "h-[62vh]" : "h-[230px] sm:h-[280px] lg:h-[310px]"}`,
-		children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("canvas", {
-			ref: canvasRef,
-			"data-testid": "preview-canvas",
-			width: dims.width,
-			height: dims.height,
-			onPointerDown: handlePointerDown,
-			onPointerMove: handlePointerMove,
-			onPointerUp: handlePointerUp,
-			onPointerCancel: handlePointerUp,
-			onWheel: handleWheel,
-			className: "max-h-full max-w-full cursor-grab touch-none rounded-lg border border-zinc-200/80 shadow-lg active:cursor-grabbing dark:border-zinc-800/80",
-			style: { aspectRatio: `${dims.width} / ${dims.height}` }
-		}), selectedClip && selectedClip.type !== "audio" && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-			className: "absolute bottom-2 left-1/2 flex -translate-x-1/2 items-center gap-2 rounded-xl border border-zinc-200/80 bg-white/90 px-3 py-1.5 text-[11px] text-zinc-800 backdrop-blur-md dark:border-zinc-700/80 dark:bg-[#141418]/90 dark:text-zinc-200",
-			children: [
-				/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("label", {
-					className: "flex items-center gap-1.5",
-					children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(ZoomIn, { className: "h-3.5 w-3.5 text-cyan-500" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("input", {
-						type: "range",
-						"aria-label": "Layer Scale",
-						min: .25,
-						max: 2.5,
-						step: .05,
-						value: selectedClip.transform.scaleX,
-						onChange: (e) => {
-							const s = Number(e.target.value);
-							onUpdateClipTransform(selectedClip.id, {
-								scaleX: s,
-								scaleY: s
-							});
-						},
-						className: "w-16 accent-cyan-500"
-					})]
-				}),
-				/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
-					className: "font-mono text-[10px] tabular-nums",
-					children: [Math.round(selectedClip.transform.scaleX * 100), "%"]
-				}),
-				/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-					"aria-hidden": "true",
-					className: "text-zinc-400",
-					children: "·"
-				}),
-				/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("label", {
-					className: "flex items-center gap-1.5",
-					children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(RotateCw, { className: "h-3.5 w-3.5 text-violet-500" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("input", {
-						type: "range",
-						"aria-label": "Layer Rotation",
-						min: -180,
-						max: 180,
-						step: 1,
-						value: selectedClip.transform.rotation,
-						onChange: (e) => onUpdateClipTransform(selectedClip.id, { rotation: Number(e.target.value) }),
-						className: "w-16 accent-violet-500"
-					})]
-				}),
-				/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
-					className: "font-mono text-[10px] tabular-nums",
-					children: [Math.round(selectedClip.transform.rotation), "°"]
-				})
-			]
-		})]
+		className: `relative flex w-full shrink-0 items-center justify-center overflow-hidden bg-zinc-100 dark:bg-[#09090B] ${isFullscreen ? "h-[58dvh]" : "h-[210px] sm:h-[260px] lg:h-[300px]"}`,
+		children: [
+			/* @__PURE__ */ (0, import_jsx_runtime.jsx)("canvas", {
+				ref: canvasRef,
+				"data-testid": "preview-canvas",
+				width: dims.width,
+				height: dims.height,
+				onPointerDown: handlePointerDown,
+				onPointerMove: handlePointerMove,
+				onPointerUp: handlePointerUp,
+				onPointerCancel: handlePointerUp,
+				onWheel: handleWheel,
+				className: "max-h-full max-w-full cursor-grab touch-none rounded-lg border border-zinc-200/80 shadow-lg active:cursor-grabbing dark:border-zinc-800/80",
+				style: { aspectRatio: `${dims.width} / ${dims.height}` }
+			}),
+			selectedClip && selectedClip.type !== "audio" && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+				className: "absolute right-2 top-2 flex items-center gap-1 rounded-xl border border-zinc-200/80 bg-white/92 px-2 py-1 text-[11px] text-zinc-800 shadow-sm backdrop-blur-md dark:border-zinc-700/80 dark:bg-[#141418]/92 dark:text-zinc-200",
+				children: [
+					selectedClip.type === "text" && onEditTextClip && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
+						type: "button",
+						onClick: () => onEditTextClip(selectedClip.id),
+						className: "inline-flex items-center gap-1 rounded-lg bg-cyan-600 px-2 py-1 font-semibold text-white dark:bg-cyan-500 dark:text-zinc-950",
+						children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Pencil, { className: "h-3 w-3" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "Edit" })]
+					}),
+					/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+						type: "button",
+						title: "Center layer",
+						"aria-label": "Center layer",
+						onClick: () => onUpdateClipTransform(selectedClip.id, {
+							x: 0,
+							y: 0
+						}, true),
+						className: "flex h-7 w-7 items-center justify-center rounded-lg hover:bg-zinc-200 dark:hover:bg-zinc-800",
+						children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Crosshair, { className: "h-3.5 w-3.5" })
+					}),
+					onDuplicateClip && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+						type: "button",
+						title: "Duplicate layer",
+						"aria-label": "Duplicate layer",
+						onClick: () => onDuplicateClip(selectedClip.id),
+						className: "flex h-7 w-7 items-center justify-center rounded-lg hover:bg-zinc-200 dark:hover:bg-zinc-800",
+						children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Copy, { className: "h-3.5 w-3.5" })
+					}),
+					onDeleteClip && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+						type: "button",
+						title: "Delete layer",
+						"aria-label": "Delete layer",
+						onClick: () => onDeleteClip(selectedClip.id),
+						className: "flex h-7 w-7 items-center justify-center rounded-lg text-rose-500 hover:bg-rose-500/15",
+						children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Trash2, { className: "h-3.5 w-3.5" })
+					})
+				]
+			}),
+			selectedClip && selectedClip.type !== "audio" && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+				className: "absolute bottom-1.5 left-1/2 flex -translate-x-1/2 items-center gap-2 rounded-xl border border-zinc-200/80 bg-white/92 px-2.5 py-1 text-[11px] text-zinc-800 shadow-sm backdrop-blur-md dark:border-zinc-700/80 dark:bg-[#141418]/92 dark:text-zinc-200",
+				children: [
+					/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("label", {
+						className: "flex items-center gap-1",
+						children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(ZoomIn, { className: "h-3.5 w-3.5 text-cyan-500" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("input", {
+							type: "range",
+							"aria-label": "Layer Scale",
+							min: .25,
+							max: 2.5,
+							step: .05,
+							value: selectedClip.transform.scaleX,
+							onPointerDown: () => onGestureStart?.(),
+							onChange: (e) => {
+								const s = Number(e.target.value);
+								onUpdateClipTransform(selectedClip.id, {
+									scaleX: s,
+									scaleY: s
+								}, false);
+							},
+							className: "w-14 accent-cyan-500 sm:w-20"
+						})]
+					}),
+					/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
+						className: "font-mono text-[10px] tabular-nums",
+						children: [Math.round(selectedClip.transform.scaleX * 100), "%"]
+					}),
+					/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+						"aria-hidden": "true",
+						className: "text-zinc-400",
+						children: "·"
+					}),
+					/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("label", {
+						className: "flex items-center gap-1",
+						children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(RotateCw, { className: "h-3.5 w-3.5 text-violet-500" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("input", {
+							type: "range",
+							"aria-label": "Layer Rotation",
+							min: -180,
+							max: 180,
+							step: 1,
+							value: selectedClip.transform.rotation,
+							onPointerDown: () => onGestureStart?.(),
+							onChange: (e) => onUpdateClipTransform(selectedClip.id, { rotation: Number(e.target.value) }, false),
+							className: "w-14 accent-violet-500 sm:w-20"
+						})]
+					}),
+					/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
+						className: "font-mono text-[10px] tabular-nums",
+						children: [Math.round(selectedClip.transform.rotation), "°"]
+					})
+				]
+			})
+		]
 	});
 };
 // src/ui/MultiTrackTimeline.tsx
-var MultiTrackTimeline = ({ project, playhead, totalDuration, selectedClipId, mediaMap, hapticsEnabled, onScrub, onSelectClip, onMoveClip, onTrimClip, onToggleTrackMute, onToggleTrackLock, onReorderTrack }) => {
-	const [pxPerSec, setPxPerSec] = (0, import_react.useState)(56);
+var MultiTrackTimeline = ({ project, playhead, totalDuration, selectedClipId, mediaMap, hapticsEnabled, onScrub, onSelectClip, onGestureStart, onMoveClip, onTrimClip, onToggleTrackMute, onToggleTrackLock, onReorderTrack }) => {
+	const [pxPerSec, setPxPerSec] = (0, import_react.useState)(52);
+	const [tallTracks, setTallTracks] = (0, import_react.useState)(false);
 	const scrollRef = (0, import_react.useRef)(null);
 	const lastSnapTickRef = (0, import_react.useRef)(-1);
 	const sortedTracks = [...project.tracks].sort((a, b) => a.order - b.order);
-	const timelineWidth = Math.max(480, Math.ceil((totalDuration + 4) * pxPerSec));
+	const timelineWidth = Math.max(520, Math.ceil((totalDuration + 6) * pxPerSec));
+	const rowHeightPx = tallTracks ? 56 : 44;
 	const scrubFromClientX = (clientX) => {
 		const el = scrollRef.current;
 		if (!el) return;
 		const x = clientX - el.getBoundingClientRect().left + el.scrollLeft;
-		const rawTime = Math.max(0, Math.min(totalDuration + 2, x / pxPerSec));
+		const rawTime = Math.max(0, Math.min(totalDuration + 3, x / pxPerSec));
 		const frameStep = 1 / project.fps;
 		const snapped = Math.round(rawTime / frameStep) * frameStep;
 		if (Math.abs(Math.round(snapped * 10) - lastSnapTickRef.current) >= 1) {
@@ -17424,13 +18033,14 @@ var MultiTrackTimeline = ({ project, playhead, totalDuration, selectedClipId, me
 		scrubFromClientX(e.clientX);
 	};
 	const handleRulerPointerMove = (e) => {
-		if (e.buttons === 0) return;
-		scrubFromClientX(e.clientX);
+		if (e.buttons === 0 && e.pointerType === "mouse") return;
+		if (e.currentTarget.hasPointerCapture(e.pointerId)) scrubFromClientX(e.clientX);
 	};
 	const startClipDrag = (e, clip, mode, trackLocked) => {
 		e.stopPropagation();
 		onSelectClip(clip.id);
 		if (trackLocked) return;
+		onGestureStart?.();
 		const startX = e.clientX;
 		const startY = e.clientY;
 		const origStart = clip.startTime;
@@ -17444,7 +18054,7 @@ var MultiTrackTimeline = ({ project, playhead, totalDuration, selectedClipId, me
 					nextStart = playhead;
 					triggerHapticTick(hapticsEnabled);
 				} else if (nextStart < .1) nextStart = 0;
-				const dyRows = Math.round((ev.clientY - startY) / 48);
+				const dyRows = Math.round((ev.clientY - startY) / rowHeightPx);
 				let nextTrackId = clip.trackId;
 				if (dyRows !== 0) {
 					const curIdx = sortedTracks.findIndex((t) => t.id === clip.trackId);
@@ -17463,25 +18073,36 @@ var MultiTrackTimeline = ({ project, playhead, totalDuration, selectedClipId, me
 		const onUp = () => {
 			window.removeEventListener("pointermove", onMove);
 			window.removeEventListener("pointerup", onUp);
+			window.removeEventListener("pointercancel", onUp);
 		};
 		window.addEventListener("pointermove", onMove);
 		window.addEventListener("pointerup", onUp);
+		window.addEventListener("pointercancel", onUp);
 	};
-	const secMarks = Array.from({ length: Math.ceil(totalDuration + 4) + 1 }, (_, i) => i);
+	const secMarks = Array.from({ length: Math.ceil(totalDuration + 6) + 1 }, (_, i) => i);
 	return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-		className: "flex flex-1 flex-col overflow-hidden border-t border-zinc-200 bg-zinc-50 dark:border-zinc-800 dark:bg-[#0D0D11]",
+		className: "flex min-h-[180px] flex-1 flex-col overflow-hidden border-t border-zinc-200 bg-zinc-50 dark:border-zinc-800 dark:bg-[#0D0D11]",
 		children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-			className: "flex items-center justify-between border-b border-zinc-200 px-3 py-1.5 text-xs dark:border-zinc-800",
-			children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
-				className: "font-medium text-zinc-600 dark:text-zinc-400",
-				children: [
-					project.tracks.length,
-					" Tracks · ",
-					project.clips.length,
-					" Clips"
-				]
+			className: "flex shrink-0 items-center justify-between border-b border-zinc-200 px-2.5 py-1 text-xs dark:border-zinc-800",
+			children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+				className: "flex items-center gap-2",
+				children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
+					className: "font-medium text-zinc-600 dark:text-zinc-400",
+					children: [
+						project.tracks.length,
+						" Tracks · ",
+						project.clips.length,
+						" Clips"
+					]
+				}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
+					type: "button",
+					onClick: () => setTallTracks((v) => !v),
+					"aria-label": tallTracks ? "Compact track height" : "Expand track height",
+					className: "inline-flex items-center gap-1 rounded-md border border-zinc-200 bg-white px-2 py-0.5 text-[10px] font-semibold text-zinc-700 hover:bg-zinc-100 dark:border-zinc-700 dark:bg-[#141418] dark:text-zinc-300",
+					children: [tallTracks ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Minimize2, { className: "h-3 w-3" }) : /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Maximize2, { className: "h-3 w-3" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: tallTracks ? "Compact" : "Tall" })]
+				})]
 			}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-				className: "flex items-center gap-1.5",
+				className: "flex items-center gap-1",
 				children: [
 					/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
 						type: "button",
@@ -17497,7 +18118,7 @@ var MultiTrackTimeline = ({ project, playhead, totalDuration, selectedClipId, me
 						max: 140,
 						value: pxPerSec,
 						onChange: (e) => setPxPerSec(Number(e.target.value)),
-						className: "w-20 accent-cyan-500"
+						className: "w-16 accent-cyan-500 sm:w-24"
 					}),
 					/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
 						type: "button",
@@ -17511,24 +18132,31 @@ var MultiTrackTimeline = ({ project, playhead, totalDuration, selectedClipId, me
 		}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
 			className: "flex flex-1 overflow-y-auto overflow-x-hidden",
 			children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-				className: "w-24 shrink-0 border-r border-zinc-200 bg-white dark:border-zinc-800 dark:bg-[#141418] sm:w-36",
+				className: "w-[68px] shrink-0 border-r border-zinc-200 bg-white dark:border-zinc-800 dark:bg-[#141418] sm:w-36",
 				children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
-					className: "h-6 border-b border-zinc-200 px-2 text-[10px] font-medium leading-6 text-zinc-400 dark:border-zinc-800",
+					className: "h-6 border-b border-zinc-200 px-1.5 text-[9px] font-semibold leading-6 text-zinc-400 dark:border-zinc-800 sm:px-2 sm:text-[10px]",
 					children: "TRACKS"
 				}), sortedTracks.map((tr, idx) => /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-					className: "flex h-12 flex-col justify-center border-b border-zinc-200/70 px-1.5 dark:border-zinc-800/70 sm:flex-row sm:items-center sm:justify-between",
-					children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+					style: { height: `${rowHeightPx}px` },
+					className: "flex flex-col justify-center border-b border-zinc-200/70 px-1 dark:border-zinc-800/70 sm:flex-row sm:items-center sm:justify-between sm:px-1.5",
+					children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
 						className: "truncate text-[10px] font-semibold text-zinc-800 dark:text-zinc-200 sm:text-[11px]",
-						children: tr.label
+						children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+							className: "sm:hidden",
+							children: getShortTrackLabel(tr.type)
+						}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+							className: "hidden sm:inline",
+							children: tr.label
+						})]
 					}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-						className: "flex items-center gap-1 sm:gap-0.5",
+						className: "mt-0.5 flex items-center gap-0.5 sm:mt-0",
 						children: [
 							/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
 								type: "button",
 								"aria-label": `Move ${tr.label} up`,
 								disabled: idx === 0,
 								onClick: () => onReorderTrack(tr.id, "up"),
-								className: "p-0.5 text-zinc-400 hover:text-zinc-900 disabled:opacity-30 dark:hover:text-zinc-100",
+								className: "hidden p-0.5 text-zinc-400 hover:text-zinc-900 disabled:opacity-30 dark:hover:text-zinc-100 sm:inline-flex",
 								children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(ArrowUp, { className: "h-3 w-3" })
 							}),
 							/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
@@ -17536,7 +18164,7 @@ var MultiTrackTimeline = ({ project, playhead, totalDuration, selectedClipId, me
 								"aria-label": `Move ${tr.label} down`,
 								disabled: idx === sortedTracks.length - 1,
 								onClick: () => onReorderTrack(tr.id, "down"),
-								className: "p-0.5 text-zinc-400 hover:text-zinc-900 disabled:opacity-30 dark:hover:text-zinc-100",
+								className: "hidden p-0.5 text-zinc-400 hover:text-zinc-900 disabled:opacity-30 dark:hover:text-zinc-100 sm:inline-flex",
 								children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(ArrowDown, { className: "h-3 w-3" })
 							}),
 							/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
@@ -17568,7 +18196,7 @@ var MultiTrackTimeline = ({ project, playhead, totalDuration, selectedClipId, me
 							"data-testid": "timeline-ruler",
 							onPointerDown: handleRulerPointerDown,
 							onPointerMove: handleRulerPointerMove,
-							className: "relative h-6 cursor-ew-resize border-b border-zinc-200 bg-zinc-100 dark:border-zinc-800 dark:bg-[#141418]",
+							className: "relative h-6 cursor-ew-resize touch-none border-b border-zinc-200 bg-zinc-100 dark:border-zinc-800 dark:bg-[#141418]",
 							children: secMarks.map((sec) => /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
 								style: { left: `${sec * pxPerSec}px` },
 								className: "absolute top-0 flex h-full flex-col justify-between border-l border-zinc-300 pl-1 font-mono text-[10px] text-zinc-500 tabular-nums dark:border-zinc-700",
@@ -17579,11 +18207,12 @@ var MultiTrackTimeline = ({ project, playhead, totalDuration, selectedClipId, me
 							const laneClips = project.clips.filter((c) => c.trackId === tr.id);
 							return /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
 								"data-testid": `track-lane-${tr.type}`,
-								className: "relative h-12 border-b border-zinc-200/70 bg-zinc-50/40 dark:border-zinc-800/70 dark:bg-[#09090B]/60",
+								style: { height: `${rowHeightPx}px` },
+								className: "relative border-b border-zinc-200/70 bg-zinc-50/40 dark:border-zinc-800/70 dark:bg-[#09090B]/60",
 								children: laneClips.map((clip) => {
 									const isSelected = clip.id === selectedClipId;
 									const leftPx = clip.startTime * pxPerSec;
-									const widthPx = Math.max(26, clip.duration * pxPerSec);
+									const widthPx = Math.max(36, clip.duration * pxPerSec);
 									const asset = clip.mediaId ? mediaMap.get(clip.mediaId) : void 0;
 									const colorClass = getClipBadgeStyle(clip.type);
 									return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
@@ -17605,7 +18234,7 @@ var MultiTrackTimeline = ({ project, playhead, totalDuration, selectedClipId, me
 											left: `${leftPx}px`,
 											width: `${widthPx}px`
 										},
-										className: `group absolute top-1 bottom-1 flex cursor-grab items-center overflow-hidden rounded-lg border text-left transition-shadow active:cursor-grabbing ${colorClass} ${isSelected ? "z-20 ring-2 ring-cyan-400 shadow-md" : "z-10 hover:brightness-110"}`,
+										className: `group absolute top-1 bottom-1 flex cursor-grab touch-none items-center overflow-hidden rounded-lg border text-left transition-shadow active:cursor-grabbing ${colorClass} ${isSelected ? "z-20 ring-2 ring-cyan-400 shadow-md" : "z-10 hover:brightness-110"}`,
 										children: [
 											asset && asset.thumbnails.length > 0 && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
 												className: "pointer-events-none absolute inset-0 flex opacity-45",
@@ -17617,7 +18246,7 @@ var MultiTrackTimeline = ({ project, playhead, totalDuration, selectedClipId, me
 												}, ti))
 											}),
 											clip.type === "audio" && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-												className: "pointer-events-none absolute inset-0 flex items-end gap-[2px] px-1.5 py-1 opacity-70",
+												className: "pointer-events-none absolute inset-0 flex items-end gap-[2px] px-2 py-1 opacity-70",
 												children: [(asset?.waveform || Array.from({ length: 24 }, (_, i) => .3 + .6 * Math.abs(Math.sin(i * .6)))).map((amp, wi) => /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
 													style: { height: `${Math.max(15, amp * 85)}%` },
 													className: "flex-1 rounded-full bg-emerald-400/80"
@@ -17629,8 +18258,9 @@ var MultiTrackTimeline = ({ project, playhead, totalDuration, selectedClipId, me
 											}),
 											/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
 												onPointerDown: (e) => startClipDrag(e, clip, "trim-left", tr.locked),
-												className: "z-20 h-full w-2.5 shrink-0 cursor-ew-resize bg-black/30 hover:bg-cyan-400",
-												title: "Trim start"
+												className: "z-20 flex h-full w-3.5 shrink-0 cursor-ew-resize items-center justify-center bg-black/35 hover:bg-cyan-400",
+												title: "Trim start",
+												children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { className: "h-4 w-[2px] rounded-full bg-white/75" })
 											}),
 											/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
 												className: "relative z-10 flex min-w-0 flex-1 items-center gap-1 px-1.5",
@@ -17645,8 +18275,9 @@ var MultiTrackTimeline = ({ project, playhead, totalDuration, selectedClipId, me
 											}, kf.id)),
 											/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
 												onPointerDown: (e) => startClipDrag(e, clip, "trim-right", tr.locked),
-												className: "z-20 h-full w-2.5 shrink-0 cursor-ew-resize bg-black/30 hover:bg-cyan-400",
-												title: "Trim end"
+												className: "z-20 flex h-full w-3.5 shrink-0 cursor-ew-resize items-center justify-center bg-black/35 hover:bg-cyan-400",
+												title: "Trim end",
+												children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { className: "h-4 w-[2px] rounded-full bg-white/75" })
 											})
 										]
 									}, clip.id);
@@ -17664,6 +18295,16 @@ var MultiTrackTimeline = ({ project, playhead, totalDuration, selectedClipId, me
 		})]
 	});
 };
+function getShortTrackLabel(type) {
+	switch (type) {
+		case "effect": return "FX";
+		case "sticker": return "Sticker";
+		case "text": return "Text";
+		case "overlay": return "PiP";
+		case "video": return "Video";
+		case "audio": return "Audio";
+	}
+}
 function isClipCompatibleWithTrack(clipType, trackType) {
 	if (clipType === "audio") return trackType === "audio";
 	if (clipType === "text") return trackType === "text";
@@ -17698,6 +18339,7 @@ var TEXT_TEMPLATES = [
 			bgRadius: 12,
 			strokeWidth: 0
 		},
+		y: -.22,
 		inId: "txt-pop-bounce"
 	},
 	{
@@ -17714,13 +18356,14 @@ var TEXT_TEMPLATES = [
 			bgRadius: 6,
 			strokeWidth: 0
 		},
+		y: .3,
 		inId: "txt-slide-reveal"
 	},
 	{
 		id: "tpl-neon-badge",
 		name: "Cyber Neon Badge",
 		category: "Badge",
-		sample: "60FPS ULTRA OFFLINE",
+		sample: "RSTUDIO 60FPS",
 		style: {
 			fontSize: 38,
 			fontWeight: 800,
@@ -17731,6 +18374,7 @@ var TEXT_TEMPLATES = [
 			strokeWidth: 1.5,
 			strokeColor: "#083344"
 		},
+		y: 0,
 		inId: "in-glitch-in"
 	},
 	{
@@ -17746,6 +18390,7 @@ var TEXT_TEMPLATES = [
 			strokeWidth: 0,
 			bgOpacity: 0
 		},
+		y: 0,
 		inId: "txt-typewriter"
 	},
 	{
@@ -17762,8 +18407,19 @@ var TEXT_TEMPLATES = [
 			strokeColor: "#09090B",
 			curveRadius: 35
 		},
+		y: -.1,
 		inId: "in-elastic-in"
 	}
+];
+var QUICK_SWATCHES = [
+	"#FFFFFF",
+	"#22D3EE",
+	"#FDE047",
+	"#F472B6",
+	"#A78BFA",
+	"#34D399",
+	"#FB923C",
+	"#09090B"
 ];
 var BUILTIN_FONTS = [
 	"Plus Jakarta Sans",
@@ -17774,12 +18430,15 @@ var BUILTIN_FONTS = [
 	"JetBrains Mono"
 ];
 var TextStudioSheet = ({ t, playhead, selectedTextClip, projectDuration, customFonts, customPresets, onClose, onAddClips, onUpdateClip, onAddCustomFont, onSavePreset, onOpenTtsWithText }) => {
-	const [subTab, setSubTab] = (0, import_react.useState)(selectedTextClip ? "style" : "add");
-	const [newText, setNewText] = (0, import_react.useState)("NEW STUDIO TITLE");
+	const [subTab, setSubTab] = (0, import_react.useState)("add");
+	const [newText, setNewText] = (0, import_react.useState)("Tap to Edit Text");
 	const [captionInput, setCaptionInput] = (0, import_react.useState)("");
 	const [bilingualTarget, setBilingualTarget] = (0, import_react.useState)("ar");
 	const [presetName, setPresetName] = (0, import_react.useState)("");
 	const fontFileInputRef = (0, import_react.useRef)(null);
+	(0, import_react.useEffect)(() => {
+		if (!selectedTextClip && (subTab === "style" || subTab === "anim")) setSubTab("add");
+	}, [selectedTextClip, subTab]);
 	const style = selectedTextClip?.textStyle || createDefaultTextStyle();
 	const updateStyle = (patch) => {
 		if (!selectedTextClip) return;
@@ -17788,41 +18447,40 @@ var TextStudioSheet = ({ t, playhead, selectedTextClip, projectDuration, customF
 			...patch
 		} });
 	};
-	const handleAddPlainText = () => {
-		const text = newText.trim() || "Studio Title";
+	const addNewTextClip = (rawText, customStyle, posY = 0, inId) => {
+		const clean = rawText.trim() || "New Title";
 		onAddClips([createDefaultClip({
 			trackId: "track_text",
 			type: "text",
-			name: text.slice(0, 18),
+			name: clean.slice(0, 18),
 			startTime: Number(playhead.toFixed(2)),
 			duration: 3.5,
-			textContent: text,
-			textStyle: createDefaultTextStyle(),
-			captionsWords: buildWordTimings(text, 3.5)
+			textContent: clean,
+			transform: {
+				x: 0,
+				y: posY,
+				scaleX: 1,
+				scaleY: 1,
+				rotation: 0,
+				opacity: 1
+			},
+			textStyle: {
+				...createDefaultTextStyle(),
+				...customStyle
+			},
+			animation: inId ? {
+				...createDefaultAnimation(),
+				inId,
+				inDuration: .5
+			} : createDefaultAnimation(),
+			captionsWords: buildWordTimings(clean, 3.5)
 		})]);
-		setSubTab("style");
 	};
 	const handleApplyTemplate = (tpl) => {
-		const mergedStyle = {
-			...createDefaultTextStyle(),
+		addNewTextClip(tpl.sample, {
 			...tpl.style,
 			templateId: tpl.id
-		};
-		onAddClips([createDefaultClip({
-			trackId: "track_text",
-			type: "text",
-			name: tpl.name,
-			startTime: Number(playhead.toFixed(2)),
-			duration: 3.5,
-			textContent: tpl.sample,
-			textStyle: mergedStyle,
-			animation: {
-				...createDefaultAnimation(),
-				inId: tpl.inId,
-				inDuration: .6
-			},
-			captionsWords: buildWordTimings(tpl.sample, 3.5)
-		})]);
+		}, tpl.y ?? 0, tpl.inId);
 	};
 	const handleGenerateCaptions = (mode) => {
 		onAddClips(generateOfflineCaptionsFromAudio(Math.max(4, projectDuration), mode, captionInput).map((b, i) => createDefaultClip({
@@ -17864,16 +18522,21 @@ var TextStudioSheet = ({ t, playhead, selectedTextClip, projectDuration, customF
 		if (selectedTextClip) updateStyle({ fontFamily: asset.family });
 	};
 	return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-		className: "flex max-h-[54vh] flex-col border-t border-zinc-200 bg-white dark:border-zinc-800 dark:bg-[#141418]",
+		className: "flex max-h-[44dvh] flex-col border-t border-zinc-200 bg-white dark:border-zinc-800 dark:bg-[#141418]",
 		children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-			className: "flex items-center justify-between border-b border-zinc-200 px-3 py-2 dark:border-zinc-800",
+			className: "flex items-center justify-between border-b border-zinc-200 px-3 py-1.5 dark:border-zinc-800",
 			children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
-				className: "flex items-center gap-1.5 overflow-x-auto no-scrollbar",
+				className: "flex items-center gap-1 overflow-x-auto no-scrollbar",
 				children: [
 					{
 						id: "add",
 						label: t.textSuite.addText,
 						icon: Plus
+					},
+					{
+						id: "style",
+						label: t.textSuite.styling,
+						icon: Type
 					},
 					{
 						id: "templates",
@@ -17884,11 +18547,6 @@ var TextStudioSheet = ({ t, playhead, selectedTextClip, projectDuration, customF
 						id: "captions",
 						label: t.textSuite.autoCaptions,
 						icon: Captions
-					},
-					{
-						id: "style",
-						label: t.textSuite.styling,
-						icon: Type
 					},
 					{
 						id: "anim",
@@ -17912,44 +18570,142 @@ var TextStudioSheet = ({ t, playhead, selectedTextClip, projectDuration, customF
 						})]
 					}, tab.id);
 				})
-			}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+			}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
 				type: "button",
-				"aria-label": "Close text panel",
+				"aria-label": "Done editing text",
 				onClick: onClose,
-				className: "ml-2 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-zinc-500 hover:bg-zinc-100 dark:hover:bg-zinc-800",
-				children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(X, { className: "h-4 w-4" })
+				className: "ml-2 inline-flex h-8 shrink-0 items-center gap-1 rounded-lg bg-zinc-100 px-2.5 text-xs font-semibold text-zinc-700 hover:bg-zinc-200 dark:bg-zinc-800 dark:text-zinc-200",
+				children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Check, { className: "h-3.5 w-3.5 text-cyan-500" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "Done" })]
 			})]
 		}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
 			className: "flex-1 overflow-y-auto p-3 text-xs",
 			children: [
 				subTab === "add" && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
 					className: "space-y-3",
-					children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("label", {
-						className: "block font-medium text-zinc-700 dark:text-zinc-300",
-						children: ["Text Content", /* @__PURE__ */ (0, import_jsx_runtime.jsx)("textarea", {
-							rows: 2,
-							value: selectedTextClip ? selectedTextClip.textContent || "" : newText,
-							onChange: (e) => {
-								if (selectedTextClip) onUpdateClip(selectedTextClip.id, {
-									textContent: e.target.value,
-									captionsWords: buildWordTimings(e.target.value, selectedTextClip.duration)
-								});
-								else setNewText(e.target.value);
-							},
-							className: "mt-1.5 w-full rounded-xl border border-zinc-300 bg-zinc-50 p-2.5 text-sm text-zinc-950 dark:border-zinc-700 dark:bg-[#09090B] dark:text-zinc-100"
-						})]
+					children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
+						className: "mb-1.5 text-[11px] font-semibold text-zinc-500",
+						children: "1-Tap Add Text Layer (Drag freely on screen)"
 					}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-						className: "flex flex-wrap gap-2",
-						children: [!selectedTextClip && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
-							type: "button",
-							onClick: handleAddPlainText,
-							className: "inline-flex min-h-[40px] items-center gap-1.5 rounded-xl bg-cyan-600 px-4 py-2 font-semibold text-white hover:bg-cyan-500 dark:bg-cyan-500 dark:text-zinc-950",
-							children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Plus, { className: "h-4 w-4" }), t.textSuite.addText]
-						}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
-							type: "button",
-							onClick: () => onOpenTtsWithText(selectedTextClip?.textContent || newText),
-							className: "inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-violet-500/40 bg-violet-500/10 px-4 py-2 font-semibold text-violet-700 hover:bg-violet-500/20 dark:text-violet-300",
-							children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Mic, { className: "h-4 w-4" }), t.textSuite.ttsDirect]
+						className: "flex flex-wrap gap-1.5",
+						children: [
+							/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
+								type: "button",
+								onClick: () => addNewTextClip(newText || "Main Title", {
+									fontSize: 48,
+									fontWeight: 800
+								}, 0),
+								className: "inline-flex min-h-[36px] items-center gap-1 rounded-xl bg-cyan-600 px-3 py-1.5 font-semibold text-white hover:bg-cyan-500 dark:bg-cyan-500 dark:text-zinc-950",
+								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Plus, { className: "h-3.5 w-3.5" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "+ Add Title" })]
+							}),
+							/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
+								type: "button",
+								onClick: () => addNewTextClip("Your subtitle here", {
+									fontSize: 32,
+									bgOpacity: .72,
+									bgColor: "#09090B",
+									strokeWidth: 0
+								}, .28),
+								className: "inline-flex min-h-[36px] items-center gap-1 rounded-xl border border-cyan-500/40 bg-cyan-500/10 px-3 py-1.5 font-semibold text-cyan-700 dark:text-cyan-300",
+								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Plus, { className: "h-3.5 w-3.5" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "+ Subtitle" })]
+							}),
+							/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
+								type: "button",
+								onClick: () => addNewTextClip("NEON HIGHLIGHT", {
+									fontSize: 42,
+									visualEffect: "neon",
+									glowIntensity: 18,
+									glowColor: "#06B6D4",
+									color: "#22D3EE"
+								}, 0),
+								className: "inline-flex min-h-[36px] items-center gap-1 rounded-xl border border-violet-500/40 bg-violet-500/10 px-3 py-1.5 font-semibold text-violet-700 dark:text-violet-300",
+								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Sparkles, { className: "h-3.5 w-3.5" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "+ Neon Tag" })]
+							})
+						]
+					})] }), selectedTextClip ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+						className: "space-y-2.5 rounded-xl border border-cyan-500/35 bg-cyan-500/5 p-2.5",
+						children: [
+							/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+								className: "flex items-center justify-between",
+								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
+									className: "font-semibold text-cyan-700 dark:text-cyan-300",
+									children: ["Editing Selected Text: ", selectedTextClip.name]
+								}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+									className: "text-[10px] text-zinc-500",
+									children: "Drag on preview to move anywhere"
+								})]
+							}),
+							/* @__PURE__ */ (0, import_jsx_runtime.jsx)("textarea", {
+								rows: 2,
+								"aria-label": "Edit selected text content",
+								value: selectedTextClip.textContent || "",
+								onChange: (e) => onUpdateClip(selectedTextClip.id, {
+									textContent: e.target.value,
+									name: (e.target.value || "Text").slice(0, 18),
+									captionsWords: buildWordTimings(e.target.value, selectedTextClip.duration)
+								}),
+								className: "w-full rounded-xl border border-zinc-300 bg-white p-2.5 text-sm text-zinc-950 dark:border-zinc-700 dark:bg-[#09090B] dark:text-zinc-100"
+							}),
+							/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+								className: "flex flex-wrap items-center justify-between gap-2",
+								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+									className: "flex items-center gap-1.5",
+									children: QUICK_SWATCHES.map((hex) => /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+										type: "button",
+										"aria-label": `Text color ${hex}`,
+										onClick: () => updateStyle({ color: hex }),
+										style: { backgroundColor: hex },
+										className: `h-6 w-6 rounded-full border-2 ${style.color.toUpperCase() === hex ? "border-cyan-400 scale-110" : "border-zinc-400/50"}`
+									}, hex))
+								}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+									className: "flex items-center gap-2",
+									children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
+										className: "text-[11px] font-medium",
+										children: ["Size ", style.fontSize]
+									}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("input", {
+										type: "range",
+										min: 18,
+										max: 90,
+										value: style.fontSize,
+										onChange: (e) => updateStyle({ fontSize: Number(e.target.value) }),
+										className: "w-24 accent-cyan-500"
+									})]
+								})]
+							}),
+							/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+								className: "flex flex-wrap gap-2",
+								children: /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
+									type: "button",
+									onClick: () => onOpenTtsWithText(selectedTextClip.textContent || newText),
+									className: "inline-flex min-h-[36px] items-center gap-1.5 rounded-xl border border-violet-500/40 bg-violet-500/10 px-3 py-1.5 font-semibold text-violet-700 dark:text-violet-300",
+									children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Mic, { className: "h-3.5 w-3.5" }), t.textSuite.ttsDirect]
+								})
+							})
+						]
+					}) : /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+						className: "space-y-2.5",
+						children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("label", {
+							className: "block font-medium text-zinc-700 dark:text-zinc-300",
+							children: ["Custom Text Content", /* @__PURE__ */ (0, import_jsx_runtime.jsx)("textarea", {
+								rows: 2,
+								"aria-label": "New text content",
+								value: newText,
+								onChange: (e) => setNewText(e.target.value),
+								placeholder: "Type your text here...",
+								className: "mt-1.5 w-full rounded-xl border border-zinc-300 bg-zinc-50 p-2.5 text-sm text-zinc-950 dark:border-zinc-700 dark:bg-[#09090B] dark:text-zinc-100"
+							})]
+						}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+							className: "flex flex-wrap gap-2",
+							children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
+								type: "button",
+								onClick: () => addNewTextClip(newText),
+								className: "inline-flex min-h-[40px] items-center gap-1.5 rounded-xl bg-cyan-600 px-4 py-2 font-semibold text-white hover:bg-cyan-500 dark:bg-cyan-500 dark:text-zinc-950",
+								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Plus, { className: "h-4 w-4" }), t.textSuite.addText]
+							}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
+								type: "button",
+								onClick: () => onOpenTtsWithText(newText),
+								className: "inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-violet-500/40 bg-violet-500/10 px-4 py-2 font-semibold text-violet-700 hover:bg-violet-500/20 dark:text-violet-300",
+								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Mic, { className: "h-4 w-4" }), t.textSuite.ttsDirect]
+							})]
 						})]
 					})]
 				}),
@@ -17986,7 +18742,7 @@ var TextStudioSheet = ({ t, playhead, selectedTextClip, projectDuration, customF
 							rows: 2,
 							value: captionInput,
 							onChange: (e) => setCaptionInput(e.target.value),
-							placeholder: "Optional: paste spoken dialogue or lyrics to auto-time across clips (leave blank for automatic acoustic transcript).",
+							placeholder: "Optional: paste spoken dialogue or lyrics to auto-time across clips.",
 							className: "w-full rounded-xl border border-zinc-300 bg-zinc-50 p-2.5 text-xs text-zinc-950 dark:border-zinc-700 dark:bg-[#09090B] dark:text-zinc-100"
 						}),
 						/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
@@ -18251,9 +19007,17 @@ var TextStudioSheet = ({ t, playhead, selectedTextClip, projectDuration, customF
 							]
 						})
 					]
-				}) : /* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
-					className: "text-zinc-500",
-					children: "Add or select a text clip on the timeline to style it."
+				}) : /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+					className: "flex flex-wrap items-center justify-between gap-2 rounded-xl border border-dashed border-zinc-300 p-3 dark:border-zinc-700",
+					children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
+						className: "text-zinc-500",
+						children: "Add or select a text clip first to customize fonts & styling."
+					}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
+						type: "button",
+						onClick: () => addNewTextClip("New Studio Title"),
+						className: "inline-flex items-center gap-1 rounded-xl bg-cyan-600 px-3 py-1.5 font-semibold text-white",
+						children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Plus, { className: "h-3.5 w-3.5" }), "Add Text Now"]
+					})]
 				})),
 				subTab === "anim" && (selectedTextClip ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
 					className: "space-y-3",
@@ -18404,7 +19168,7 @@ var TextStudioSheet = ({ t, playhead, selectedTextClip, projectDuration, customF
 	});
 };
 // src/ui/AnimationStudioSheet.tsx
-var AnimationStudioSheet = ({ t, clip, playhead, onClose, onUpdateClip }) => {
+var AnimationStudioSheet = ({ t, clip, playhead, onClose, onUpdateClip, onPreviewClip }) => {
 	const [tab, setTab] = (0, import_react.useState)("In");
 	const [search, setSearch] = (0, import_react.useState)("");
 	const [kfProp, setKfProp] = (0, import_react.useState)("x");
@@ -18483,9 +19247,9 @@ var AnimationStudioSheet = ({ t, clip, playhead, onClose, onUpdateClip }) => {
 	};
 	const activePresetId = tab === "In" ? clip.animation.inId : tab === "Out" ? clip.animation.outId : tab === "Combo" ? clip.animation.comboId : tab === "Loop" ? clip.animation.loopId : tab === "Camera" ? clip.animation.cameraId : clip.animation.aiMotionId;
 	return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-		className: "flex max-h-[54vh] flex-col border-t border-zinc-200 bg-white dark:border-zinc-800 dark:bg-[#141418]",
+		className: "flex max-h-[44dvh] flex-col border-t border-zinc-200 bg-white dark:border-zinc-800 dark:bg-[#141418]",
 		children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-			className: "flex items-center justify-between border-b border-zinc-200 px-3 py-2 dark:border-zinc-800",
+			className: "flex items-center justify-between border-b border-zinc-200 px-3 py-1.5 dark:border-zinc-800",
 			children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
 				className: "flex items-center gap-1 overflow-x-auto no-scrollbar",
 				children: [
@@ -18527,12 +19291,20 @@ var AnimationStudioSheet = ({ t, clip, playhead, onClose, onUpdateClip }) => {
 					className: `min-h-[34px] shrink-0 rounded-lg px-2.5 text-xs font-semibold whitespace-nowrap ${tab === item.id ? "bg-cyan-500/15 text-cyan-700 dark:text-cyan-300" : "text-zinc-600 hover:bg-zinc-100 dark:text-zinc-400 dark:hover:bg-zinc-800"}`,
 					children: item.label
 				}, item.id))
-			}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
-				type: "button",
-				"aria-label": "Close animations",
-				onClick: onClose,
-				className: "ml-2 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-zinc-500 hover:bg-zinc-100 dark:hover:bg-zinc-800",
-				children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(X, { className: "h-4 w-4" })
+			}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+				className: "ml-2 flex shrink-0 items-center gap-1",
+				children: [onPreviewClip && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
+					type: "button",
+					onClick: onPreviewClip,
+					className: "inline-flex h-8 items-center gap-1 rounded-lg bg-cyan-600 px-2.5 text-[11px] font-semibold text-white dark:bg-cyan-500 dark:text-zinc-950",
+					children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Play, { className: "h-3 w-3" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "Play" })]
+				}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+					type: "button",
+					"aria-label": "Close animations",
+					onClick: onClose,
+					className: "flex h-8 w-8 items-center justify-center rounded-lg text-zinc-500 hover:bg-zinc-100 dark:hover:bg-zinc-800",
+					children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(X, { className: "h-4 w-4" })
+				})]
 			})]
 		}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
 			className: "flex-1 overflow-y-auto p-3 text-xs",
@@ -20018,15 +20790,18 @@ function synthesizeSpeechPcmOffline(opts) {
 	let phase0 = 0;
 	let phaseF1 = 0;
 	let phaseF2 = 0;
+	let prevSample = 0;
 	const syllableCount = Math.max(1, syllables);
 	const samplesPerSyl = totalSamples / syllableCount;
 	for (let i = 0; i < totalSamples; i++) {
 		const tNorm = i / totalSamples;
 		const sylIdx = Math.min(syllableCount - 1, Math.floor(i / samplesPerSyl));
 		const sylLocal = i % samplesPerSyl / samplesPerSyl;
-		const wordGate = sylLocal > .84 ? Math.max(0, (1 - sylLocal) / .16) : 1;
-		const env = (sylLocal < .12 ? sylLocal / .12 : 1) * wordGate * .72;
-		const contour = 1 + Math.sin(tNorm * Math.PI * 3.2 + sylIdx * .7) * emoPitchSpan - tNorm * .08;
+		const wordGate = sylLocal > .8 ? Math.max(0, (1 - sylLocal) / .2) : 1;
+		const attack = sylLocal < .16 ? sylLocal / .16 : 1;
+		const env = Math.sin(attack * (Math.PI / 2)) * wordGate * .56;
+		const vibrato = 1 + .008 * Math.sin(2 * Math.PI * 4.5 * (i / sr));
+		const contour = (1 + Math.sin(tNorm * Math.PI * 2.8 + sylIdx * .65) * emoPitchSpan - tNorm * .08) * vibrato;
 		const f0 = f0Base * contour;
 		const fSet = formantSets[(opts.text.charCodeAt(sylIdx % Math.max(1, opts.text.length)) || 65) % formantSets.length];
 		const f1 = fSet[0] * formantShift;
@@ -20034,17 +20809,19 @@ function synthesizeSpeechPcmOffline(opts) {
 		phase0 += 2 * Math.PI * f0 / sr;
 		phaseF1 += 2 * Math.PI * f1 / sr;
 		phaseF2 += 2 * Math.PI * f2 / sr;
-		const glottal = Math.sin(phase0) + .45 * Math.sin(phase0 * 2) + .2 * Math.sin(phase0 * 3);
-		const formant1 = Math.sin(phaseF1) * .48;
-		const formant2 = Math.sin(phaseF2) * .22;
-		let sample = (glottal * .5 + formant1 + formant2) * env;
+		const glottal = Math.sin(phase0) * .65 + .22 * Math.sin(phase0 * 2);
+		const formant1 = Math.sin(phaseF1) * .26;
+		const formant2 = Math.sin(phaseF2) * .1;
+		let sample = (glottal + formant1 + formant2) * env;
+		prevSample = prevSample * .58 + sample * .42;
+		sample = prevSample;
 		if (opts.voiceChanger === "robot") sample = Math.sign(sample) * Math.min(.6, Math.abs(sample)) * (.7 + .3 * Math.sin(i * .09));
-		else if (opts.voiceChanger === "radio" || opts.voiceChanger === "megaphone") sample = Math.tanh(sample * 2.4) * .55;
+		else if (opts.voiceChanger === "radio" || opts.voiceChanger === "megaphone") sample = Math.tanh(sample * 2.1) * .52;
 		else if (opts.voiceChanger === "echo") {
 			const delayIdx = i - Math.floor(sr * .14);
-			if (delayIdx >= 0) sample += samples[delayIdx] * .38;
+			if (delayIdx >= 0) sample += samples[delayIdx] * .36;
 		}
-		if (opts.voiceEnhance) sample = Math.tanh(sample * 1.25) * .88;
+		if (opts.voiceEnhance) sample = Math.tanh(sample * 1.15) * .86;
 		const timeSec = i / sr;
 		if (opts.fadeIn > 0 && timeSec < opts.fadeIn) sample *= timeSec / opts.fadeIn;
 		if (opts.fadeOut > 0 && duration - timeSec < opts.fadeOut) sample *= Math.max(0, (duration - timeSec) / opts.fadeOut);
@@ -20104,12 +20881,631 @@ function encodeWavBlob(samples, sampleRate, channels) {
 	}
 	return new Blob([buffer], { type: "audio/wav" });
 }
+// node_modules/@capacitor/core/dist/index.js
+/*! Capacitor: https://capacitorjs.com/ - MIT License */
+var ExceptionCode;
+(function(ExceptionCode) {
+	/**
+	* API is not implemented.
+	*
+	* This usually means the API can't be used because it is not implemented for
+	* the current platform.
+	*/
+	ExceptionCode["Unimplemented"] = "UNIMPLEMENTED";
+	/**
+	* API is not available.
+	*
+	* This means the API can't be used right now because:
+	*   - it is currently missing a prerequisite, such as network connectivity
+	*   - it requires a particular platform or browser version
+	*/
+	ExceptionCode["Unavailable"] = "UNAVAILABLE";
+})(ExceptionCode || (ExceptionCode = {}));
+var CapacitorException = class extends Error {
+	constructor(message, code, data) {
+		super(message);
+		this.message = message;
+		this.code = code;
+		this.data = data;
+	}
+};
+var getPlatformId = (win) => {
+	var _a, _b;
+	if (win === null || win === void 0 ? void 0 : win.androidBridge) return "android";
+	else if ((_b = (_a = win === null || win === void 0 ? void 0 : win.webkit) === null || _a === void 0 ? void 0 : _a.messageHandlers) === null || _b === void 0 ? void 0 : _b.bridge) return "ios";
+	else return "web";
+};
+var createCapacitor = (win) => {
+	const capCustomPlatform = win.CapacitorCustomPlatform || null;
+	const cap = win.Capacitor || {};
+	const Plugins = cap.Plugins = cap.Plugins || {};
+	const getPlatform = () => {
+		return capCustomPlatform !== null ? capCustomPlatform.name : getPlatformId(win);
+	};
+	const isNativePlatform = () => getPlatform() !== "web";
+	const isPluginAvailable = (pluginName) => {
+		const plugin = registeredPlugins.get(pluginName);
+		if (plugin === null || plugin === void 0 ? void 0 : plugin.platforms.has(getPlatform())) return true;
+		if (getPluginHeader(pluginName)) return true;
+		return false;
+	};
+	const getPluginHeader = (pluginName) => {
+		var _a;
+		return (_a = cap.PluginHeaders) === null || _a === void 0 ? void 0 : _a.find((h) => h.name === pluginName);
+	};
+	const handleError = (err) => win.console.error(err);
+	const registeredPlugins = /* @__PURE__ */ new Map();
+	const registerPlugin = (pluginName, jsImplementations = {}) => {
+		const registeredPlugin = registeredPlugins.get(pluginName);
+		if (registeredPlugin) {
+			console.warn(`Capacitor plugin "${pluginName}" already registered. Cannot register plugins twice.`);
+			return registeredPlugin.proxy;
+		}
+		const platform = getPlatform();
+		const pluginHeader = getPluginHeader(pluginName);
+		let jsImplementation;
+		const loadPluginImplementation = async () => {
+			if (!jsImplementation && platform in jsImplementations) jsImplementation = typeof jsImplementations[platform] === "function" ? jsImplementation = await jsImplementations[platform]() : jsImplementation = jsImplementations[platform];
+			else if (capCustomPlatform !== null && !jsImplementation && "web" in jsImplementations) jsImplementation = typeof jsImplementations["web"] === "function" ? jsImplementation = await jsImplementations["web"]() : jsImplementation = jsImplementations["web"];
+			return jsImplementation;
+		};
+		const createPluginMethod = (impl, prop) => {
+			var _a, _b;
+			if (pluginHeader) {
+				const methodHeader = pluginHeader === null || pluginHeader === void 0 ? void 0 : pluginHeader.methods.find((m) => prop === m.name);
+				if (methodHeader) {
+					if (methodHeader.rtype === "promise") return (options) => cap.nativePromise(pluginName, prop.toString(), options);
+					else return (options, callback) => cap.nativeCallback(pluginName, prop.toString(), options, callback);
+				} else if (impl) return (_a = impl[prop]) === null || _a === void 0 ? void 0 : _a.bind(impl);
+			} else if (impl) return (_b = impl[prop]) === null || _b === void 0 ? void 0 : _b.bind(impl);
+			else throw new CapacitorException(`"${pluginName}" plugin is not implemented on ${platform}`, ExceptionCode.Unimplemented);
+		};
+		const createPluginMethodWrapper = (prop) => {
+			let remove;
+			const wrapper = (...args) => {
+				const p = loadPluginImplementation().then((impl) => {
+					const fn = createPluginMethod(impl, prop);
+					if (fn) {
+						const p = fn(...args);
+						remove = p === null || p === void 0 ? void 0 : p.remove;
+						return p;
+					} else throw new CapacitorException(`"${pluginName}.${prop}()" is not implemented on ${platform}`, ExceptionCode.Unimplemented);
+				});
+				if (prop === "addListener") p.remove = async () => remove();
+				return p;
+			};
+			wrapper.toString = () => `${prop.toString()}() { [capacitor code] }`;
+			Object.defineProperty(wrapper, "name", {
+				value: prop,
+				writable: false,
+				configurable: false
+			});
+			return wrapper;
+		};
+		const addListener = createPluginMethodWrapper("addListener");
+		const removeListener = createPluginMethodWrapper("removeListener");
+		const addListenerNative = (eventName, callback) => {
+			const call = addListener({ eventName }, callback);
+			const remove = async () => {
+				const callbackId = await call;
+				removeListener({
+					eventName,
+					callbackId
+				}, callback);
+			};
+			const p = new Promise((resolve) => call.then(() => resolve({ remove })));
+			p.remove = async () => {
+				console.warn(`Using addListener() without 'await' is deprecated.`);
+				await remove();
+			};
+			return p;
+		};
+		const proxy = new Proxy({}, { get(_, prop) {
+			switch (prop) {
+				case "$$typeof": return;
+				case "toJSON": return () => ({});
+				case "addListener": return pluginHeader ? addListenerNative : addListener;
+				case "removeListener": return removeListener;
+				default: return createPluginMethodWrapper(prop);
+			}
+		} });
+		Plugins[pluginName] = proxy;
+		registeredPlugins.set(pluginName, {
+			name: pluginName,
+			proxy,
+			platforms: /* @__PURE__ */ new Set([...Object.keys(jsImplementations), ...pluginHeader ? [platform] : []])
+		});
+		return proxy;
+	};
+	if (!cap.convertFileSrc) cap.convertFileSrc = (filePath) => filePath;
+	cap.getPlatform = getPlatform;
+	cap.handleError = handleError;
+	cap.isNativePlatform = isNativePlatform;
+	cap.isPluginAvailable = isPluginAvailable;
+	cap.registerPlugin = registerPlugin;
+	cap.Exception = CapacitorException;
+	cap.DEBUG = !!cap.DEBUG;
+	cap.isLoggingEnabled = !!cap.isLoggingEnabled;
+	return cap;
+};
+var initCapacitorGlobal = (win) => win.Capacitor = createCapacitor(win);
+var Capacitor = /*#__PURE__*/ initCapacitorGlobal(typeof globalThis !== "undefined" ? globalThis : typeof self !== "undefined" ? self : typeof window !== "undefined" ? window : typeof global !== "undefined" ? global : {});
+var registerPlugin = Capacitor.registerPlugin;
+/**
+* Base class web plugins should extend.
+*/
+var WebPlugin = class {
+	constructor() {
+		this.listeners = {};
+		this.retainedEventArguments = {};
+		this.windowListeners = {};
+	}
+	addListener(eventName, listenerFunc) {
+		let firstListener = false;
+		if (!this.listeners[eventName]) {
+			this.listeners[eventName] = [];
+			firstListener = true;
+		}
+		this.listeners[eventName].push(listenerFunc);
+		const windowListener = this.windowListeners[eventName];
+		if (windowListener && !windowListener.registered) this.addWindowListener(windowListener);
+		if (firstListener) this.sendRetainedArgumentsForEvent(eventName);
+		const remove = async () => this.removeListener(eventName, listenerFunc);
+		return Promise.resolve({ remove });
+	}
+	async removeAllListeners() {
+		this.listeners = {};
+		for (const listener in this.windowListeners) this.removeWindowListener(this.windowListeners[listener]);
+		this.windowListeners = {};
+	}
+	notifyListeners(eventName, data, retainUntilConsumed) {
+		const listeners = this.listeners[eventName];
+		if (!listeners) {
+			if (retainUntilConsumed) {
+				let args = this.retainedEventArguments[eventName];
+				if (!args) args = [];
+				args.push(data);
+				this.retainedEventArguments[eventName] = args;
+			}
+			return;
+		}
+		listeners.forEach((listener) => listener(data));
+	}
+	hasListeners(eventName) {
+		var _a;
+		return !!((_a = this.listeners[eventName]) === null || _a === void 0 ? void 0 : _a.length);
+	}
+	registerWindowListener(windowEventName, pluginEventName) {
+		this.windowListeners[pluginEventName] = {
+			registered: false,
+			windowEventName,
+			pluginEventName,
+			handler: (event) => {
+				this.notifyListeners(pluginEventName, event);
+			}
+		};
+	}
+	unimplemented(msg = "not implemented") {
+		return new Capacitor.Exception(msg, ExceptionCode.Unimplemented);
+	}
+	unavailable(msg = "not available") {
+		return new Capacitor.Exception(msg, ExceptionCode.Unavailable);
+	}
+	async removeListener(eventName, listenerFunc) {
+		const listeners = this.listeners[eventName];
+		if (!listeners) return;
+		const index = listeners.indexOf(listenerFunc);
+		this.listeners[eventName].splice(index, 1);
+		if (!this.listeners[eventName].length) this.removeWindowListener(this.windowListeners[eventName]);
+	}
+	addWindowListener(handle) {
+		window.addEventListener(handle.windowEventName, handle.handler);
+		handle.registered = true;
+	}
+	removeWindowListener(handle) {
+		if (!handle) return;
+		window.removeEventListener(handle.windowEventName, handle.handler);
+		handle.registered = false;
+	}
+	sendRetainedArgumentsForEvent(eventName) {
+		const args = this.retainedEventArguments[eventName];
+		if (!args) return;
+		delete this.retainedEventArguments[eventName];
+		args.forEach((arg) => {
+			this.notifyListeners(eventName, arg);
+		});
+	}
+};
+/******** END WEB VIEW PLUGIN ********/
+/******** COOKIES PLUGIN ********/
+/**
+* Safely web encode a string value (inspired by js-cookie)
+* @param str The string value to encode
+*/
+var encode = (str) => encodeURIComponent(str).replace(/%(2[346B]|5E|60|7C)/g, decodeURIComponent).replace(/[()]/g, escape);
+/**
+* Safely web decode a string value (inspired by js-cookie)
+* @param str The string value to decode
+*/
+var decode = (str) => str.replace(/(%[\dA-F]{2})+/gi, decodeURIComponent);
+var CapacitorCookiesPluginWeb = class extends WebPlugin {
+	async getCookies() {
+		const cookies = document.cookie;
+		const cookieMap = {};
+		cookies.split(";").forEach((cookie) => {
+			if (cookie.length <= 0) return;
+			let [key, value] = cookie.replace(/=/, "CAP_COOKIE").split("CAP_COOKIE");
+			key = decode(key).trim();
+			value = decode(value).trim();
+			cookieMap[key] = value;
+		});
+		return cookieMap;
+	}
+	async setCookie(options) {
+		try {
+			const encodedKey = encode(options.key);
+			const encodedValue = encode(options.value);
+			const expires = options.expires ? `; expires=${options.expires.replace("expires=", "")}` : "";
+			const path = (options.path || "/").replace("path=", "");
+			const domain = options.url != null && options.url.length > 0 ? `domain=${options.url}` : "";
+			document.cookie = `${encodedKey}=${encodedValue || ""}${expires}; path=${path}; ${domain};`;
+		} catch (error) {
+			return Promise.reject(error);
+		}
+	}
+	async deleteCookie(options) {
+		try {
+			document.cookie = `${options.key}=; Max-Age=0`;
+		} catch (error) {
+			return Promise.reject(error);
+		}
+	}
+	async clearCookies() {
+		try {
+			const cookies = document.cookie.split(";") || [];
+			for (const cookie of cookies) document.cookie = cookie.replace(/^ +/, "").replace(/=.*/, `=;expires=${(/* @__PURE__ */ new Date()).toUTCString()};path=/`);
+		} catch (error) {
+			return Promise.reject(error);
+		}
+	}
+	async clearAllCookies() {
+		try {
+			await this.clearCookies();
+		} catch (error) {
+			return Promise.reject(error);
+		}
+	}
+};
+registerPlugin("CapacitorCookies", { web: () => new CapacitorCookiesPluginWeb() });
+/**
+* Read in a Blob value and return it as a base64 string
+* @param blob The blob value to convert to a base64 string
+*/
+var readBlobAsBase64 = async (blob) => new Promise((resolve, reject) => {
+	const reader = new FileReader();
+	reader.onload = () => {
+		const base64String = reader.result;
+		resolve(base64String.indexOf(",") >= 0 ? base64String.split(",")[1] : base64String);
+	};
+	reader.onerror = (error) => reject(error);
+	reader.readAsDataURL(blob);
+});
+/**
+* Normalize an HttpHeaders map by lowercasing all of the values
+* @param headers The HttpHeaders object to normalize
+*/
+var normalizeHttpHeaders = (headers = {}) => {
+	const originalKeys = Object.keys(headers);
+	return Object.keys(headers).map((k) => k.toLocaleLowerCase()).reduce((acc, key, index) => {
+		acc[key] = headers[originalKeys[index]];
+		return acc;
+	}, {});
+};
+/**
+* Builds a string of url parameters that
+* @param params A map of url parameters
+* @param shouldEncode true if you should encodeURIComponent() the values (true by default)
+*/
+var buildUrlParams = (params, shouldEncode = true) => {
+	if (!params) return null;
+	return Object.entries(params).reduce((accumulator, entry) => {
+		const [key, value] = entry;
+		let encodedValue;
+		let item;
+		if (Array.isArray(value)) {
+			item = "";
+			value.forEach((str) => {
+				encodedValue = shouldEncode ? encodeURIComponent(str) : str;
+				item += `${key}=${encodedValue}&`;
+			});
+			item.slice(0, -1);
+		} else {
+			encodedValue = shouldEncode ? encodeURIComponent(value) : value;
+			item = `${key}=${encodedValue}`;
+		}
+		return `${accumulator}&${item}`;
+	}, "").substr(1);
+};
+/**
+* Build the RequestInit object based on the options passed into the initial request
+* @param options The Http plugin options
+* @param extra Any extra RequestInit values
+*/
+var buildRequestInit = (options, extra = {}) => {
+	const output = Object.assign({
+		method: options.method || "GET",
+		headers: options.headers
+	}, extra);
+	const type = normalizeHttpHeaders(options.headers)["content-type"] || "";
+	if (typeof options.data === "string") output.body = options.data;
+	else if (type.includes("application/x-www-form-urlencoded")) {
+		const params = new URLSearchParams();
+		for (const [key, value] of Object.entries(options.data || {})) params.set(key, value);
+		output.body = params.toString();
+	} else if (type.includes("multipart/form-data") || options.data instanceof FormData) {
+		const form = new FormData();
+		if (options.data instanceof FormData) options.data.forEach((value, key) => {
+			form.append(key, value);
+		});
+		else for (const key of Object.keys(options.data)) form.append(key, options.data[key]);
+		output.body = form;
+		const headers = new Headers(output.headers);
+		headers.delete("content-type");
+		output.headers = headers;
+	} else if (type.includes("application/json") || typeof options.data === "object") output.body = JSON.stringify(options.data);
+	return output;
+};
+var CapacitorHttpPluginWeb = class extends WebPlugin {
+	/**
+	* Perform an Http request given a set of options
+	* @param options Options to build the HTTP request
+	*/
+	async request(options) {
+		const requestInit = buildRequestInit(options, options.webFetchExtra);
+		const urlParams = buildUrlParams(options.params, options.shouldEncodeUrlParams);
+		const url = urlParams ? `${options.url}?${urlParams}` : options.url;
+		const response = await fetch(url, requestInit);
+		const contentType = response.headers.get("content-type") || "";
+		let { responseType = "text" } = response.ok ? options : {};
+		if (contentType.includes("application/json")) responseType = "json";
+		let data;
+		let blob;
+		switch (responseType) {
+			case "arraybuffer":
+			case "blob":
+				blob = await response.blob();
+				data = await readBlobAsBase64(blob);
+				break;
+			case "json":
+				data = await response.json();
+				break;
+			default: data = await response.text();
+		}
+		const headers = {};
+		response.headers.forEach((value, key) => {
+			headers[key] = value;
+		});
+		return {
+			data,
+			headers,
+			status: response.status,
+			url: response.url
+		};
+	}
+	/**
+	* Perform an Http GET request given a set of options
+	* @param options Options to build the HTTP request
+	*/
+	async get(options) {
+		return this.request(Object.assign(Object.assign({}, options), { method: "GET" }));
+	}
+	/**
+	* Perform an Http POST request given a set of options
+	* @param options Options to build the HTTP request
+	*/
+	async post(options) {
+		return this.request(Object.assign(Object.assign({}, options), { method: "POST" }));
+	}
+	/**
+	* Perform an Http PUT request given a set of options
+	* @param options Options to build the HTTP request
+	*/
+	async put(options) {
+		return this.request(Object.assign(Object.assign({}, options), { method: "PUT" }));
+	}
+	/**
+	* Perform an Http PATCH request given a set of options
+	* @param options Options to build the HTTP request
+	*/
+	async patch(options) {
+		return this.request(Object.assign(Object.assign({}, options), { method: "PATCH" }));
+	}
+	/**
+	* Perform an Http DELETE request given a set of options
+	* @param options Options to build the HTTP request
+	*/
+	async delete(options) {
+		return this.request(Object.assign(Object.assign({}, options), { method: "DELETE" }));
+	}
+};
+registerPlugin("CapacitorHttp", { web: () => new CapacitorHttpPluginWeb() });
+// src/ai/nativeBridge.ts
+var RStudioNative = registerPlugin("RStudioNative");
+function isAndroidNativeApp() {
+	try {
+		return Capacitor.isNativePlatform() && Capacitor.getPlatform() === "android";
+	} catch {
+		return false;
+	}
+}
+async function getNativeHumanVoices() {
+	if (!isAndroidNativeApp()) return [];
+	try {
+		const res = await RStudioNative.getNativeVoices();
+		return res.available && Array.isArray(res.voices) ? res.voices : [];
+	} catch {
+		return [];
+	}
+}
+async function speakNativeHumanPreview(opts) {
+	if (isAndroidNativeApp()) try {
+		const res = await RStudioNative.speakPreview(opts);
+		return Boolean(res?.started);
+	} catch {
+		return false;
+	}
+	if (typeof window !== "undefined" && "speechSynthesis" in window) try {
+		window.speechSynthesis.cancel();
+		const utter = new SpeechSynthesisUtterance(opts.text);
+		const voices = window.speechSynthesis.getVoices();
+		const targetLang = (opts.language || "en").toLowerCase();
+		const matched = opts.voiceName && voices.find((v) => v.name === opts.voiceName) || voices.find((v) => v.lang.toLowerCase().startsWith(targetLang) && v.localService) || voices.find((v) => v.lang.toLowerCase().startsWith(targetLang));
+		if (matched) utter.voice = matched;
+		utter.lang = opts.language || "en-US";
+		utter.rate = Math.max(.5, Math.min(2, opts.rate ?? 1));
+		utter.pitch = Math.max(.5, Math.min(2, opts.pitch ?? 1));
+		window.speechSynthesis.speak(utter);
+		return true;
+	} catch {
+		return false;
+	}
+	return false;
+}
+async function stopNativeHumanPreview() {
+	if (isAndroidNativeApp()) try {
+		await RStudioNative.stopPreview();
+	} catch {}
+	if (typeof window !== "undefined" && "speechSynthesis" in window) try {
+		window.speechSynthesis.cancel();
+	} catch {}
+}
+function base64ToBlob(base64, mimeType = "audio/wav") {
+	const clean = base64.includes(",") ? base64.split(",")[1] : base64;
+	const binary = atob(clean);
+	const len = binary.length;
+	const bytes = new Uint8Array(len);
+	for (let i = 0; i < len; i++) bytes[i] = binary.charCodeAt(i);
+	return new Blob([bytes], { type: mimeType });
+}
+function blobToBase64(blob) {
+	return new Promise((resolve, reject) => {
+		const reader = new FileReader();
+		reader.onloadend = () => {
+			const result = String(reader.result || "");
+			const idx = result.indexOf(",");
+			resolve(idx >= 0 ? result.slice(idx + 1) : result);
+		};
+		reader.onerror = () => reject(reader.error || /* @__PURE__ */ new Error("Blob read failed"));
+		reader.readAsDataURL(blob);
+	});
+}
+async function synthesizeNativeHumanWav(opts) {
+	if (!isAndroidNativeApp()) return null;
+	try {
+		const res = await RStudioNative.synthesizeToWav(opts);
+		if (!res?.base64) return null;
+		const blob = base64ToBlob(res.base64, res.mimeType || "audio/wav");
+		const decoded = await extractWavDurationAndWaveform(blob);
+		return {
+			blob,
+			duration: decoded.duration,
+			waveform: decoded.waveform
+		};
+	} catch {
+		return null;
+	}
+}
+async function saveExportBlobToDevice(blob, fileName, mimeType) {
+	if (isAndroidNativeApp()) try {
+		const base64 = await blobToBase64(blob);
+		const res = await RStudioNative.saveFileToDownloads({
+			base64,
+			fileName,
+			mimeType
+		});
+		if (res?.saved) return {
+			savedNative: true,
+			path: res.path
+		};
+	} catch {}
+	const url = URL.createObjectURL(blob);
+	const a = document.createElement("a");
+	a.href = url;
+	a.download = fileName;
+	document.body.appendChild(a);
+	a.click();
+	document.body.removeChild(a);
+	setTimeout(() => URL.revokeObjectURL(url), 4e3);
+	return { savedNative: false };
+}
+async function shareExportBlobNative(blob, fileName, mimeType) {
+	if (isAndroidNativeApp()) try {
+		const base64 = await blobToBase64(blob);
+		const res = await RStudioNative.shareFile({
+			base64,
+			fileName,
+			mimeType
+		});
+		return Boolean(res?.shared);
+	} catch {
+		return false;
+	}
+	if (typeof navigator !== "undefined" && typeof navigator.share === "function") try {
+		const file = new File([blob], fileName, { type: mimeType });
+		await navigator.share({
+			files: [file],
+			title: fileName
+		});
+		return true;
+	} catch {
+		return false;
+	}
+	return false;
+}
+async function extractWavDurationAndWaveform(blob) {
+	try {
+		const AudioCtx = window.AudioContext || window.webkitAudioContext;
+		if (!AudioCtx) throw new Error("No AudioContext");
+		const ctx = new AudioCtx();
+		try {
+			const arr = await blob.arrayBuffer();
+			const audioBuf = await ctx.decodeAudioData(arr);
+			const ch = audioBuf.getChannelData(0);
+			const bars = 48;
+			const step = Math.max(1, Math.floor(ch.length / bars));
+			const waveform = [];
+			for (let b = 0; b < bars; b++) {
+				let peak = 0;
+				const start = b * step;
+				const end = Math.min(ch.length, start + step);
+				for (let j = start; j < end; j++) {
+					const abs = Math.abs(ch[j]);
+					if (abs > peak) peak = abs;
+				}
+				waveform.push(Number(Math.min(1, Math.max(.08, peak * 1.2)).toFixed(2)));
+			}
+			return {
+				duration: Math.max(.6, Number(audioBuf.duration.toFixed(2))),
+				waveform
+			};
+		} finally {
+			await ctx.close().catch(() => {});
+		}
+	} catch {
+		return {
+			duration: 2.5,
+			waveform: Array.from({ length: 48 }, (_, i) => Number((.25 + .65 * Math.abs(Math.sin(i * .45))).toFixed(2)))
+		};
+	}
+}
 // src/ui/TextToAiSheet.tsx
 var TextToAiSheet = ({ t, playhead, initialText, onClose, onAddClipsAndMedia }) => {
 	const [tab, setTab] = (0, import_react.useState)("script");
-	const [text, setText] = (0, import_react.useState)(initialText || "Welcome to RStudio. Every voiceover and caption runs locally on your device.");
+	const [text, setText] = (0, import_react.useState)(initialText || "Welcome to RStudio. Your voiceover sounds natural and runs on your device.");
 	const [scriptTopic, setScriptTopic] = (0, import_react.useState)("mobile AI video editing");
 	const [scriptGenre, setScriptGenre] = (0, import_react.useState)("YouTube Narration");
+	const [nativeVoices, setNativeVoices] = (0, import_react.useState)([]);
+	const [selectedNativeVoiceName, setSelectedNativeVoiceName] = (0, import_react.useState)("");
 	const [selectedVoiceId, setSelectedVoiceId] = (0, import_react.useState)("v-liam-adult");
 	const [langFilter, setLangFilter] = (0, import_react.useState)("all");
 	const [genderFilter, setGenderFilter] = (0, import_react.useState)("all");
@@ -20124,14 +21520,47 @@ var TextToAiSheet = ({ t, playhead, initialText, onClose, onAddClipsAndMedia }) 
 	const [fadeIn, setFadeIn] = (0, import_react.useState)(.05);
 	const [fadeOut, setFadeOut] = (0, import_react.useState)(.15);
 	const [voiceChanger, setVoiceChanger] = (0, import_react.useState)("none");
-	const [dialogueScript, setDialogueScript] = (0, import_react.useState)("[Liam]: Did you know this entire voiceover renders offline?\n[Claire]: Yes! Zero internet required, with full multi-speaker timing.");
+	const [dialogueScript, setDialogueScript] = (0, import_react.useState)("[Liam]: Did you know this entire voiceover renders on your phone?\n[Claire]: Yes! Clear human voices with full multi-speaker timing.");
 	const [speakerAVoiceId, setSpeakerAVoiceId] = (0, import_react.useState)("v-liam-adult");
 	const [speakerBVoiceId, setSpeakerBVoiceId] = (0, import_react.useState)("v-claire-young");
 	const [lastPreviewUrl, setLastPreviewUrl] = (0, import_react.useState)(null);
+	const [lastPreviewBlob, setLastPreviewBlob] = (0, import_react.useState)(null);
 	const [lastWaveform, setLastWaveform] = (0, import_react.useState)([]);
 	const [lastDuration, setLastDuration] = (0, import_react.useState)(0);
 	const [statusMessage, setStatusMessage] = (0, import_react.useState)("");
+	const [isBusy, setIsBusy] = (0, import_react.useState)(false);
 	const audioElRef = (0, import_react.useRef)(null);
+	(0, import_react.useEffect)(() => {
+		let mounted = true;
+		const loadVoices = async () => {
+			if (isAndroidNativeApp()) {
+				const list = await getNativeHumanVoices();
+				if (mounted && list.length > 0) {
+					setNativeVoices(list);
+					const best = list.find((v) => !v.requiresNetwork && v.locale.toLowerCase().startsWith("en")) || list[0];
+					if (best) setSelectedNativeVoiceName(best.name);
+				}
+			} else if (typeof window !== "undefined" && "speechSynthesis" in window) {
+				const mapBrowserVoices = () => {
+					const vList = window.speechSynthesis.getVoices().map((v) => ({
+						name: v.name,
+						locale: v.lang || "en-US",
+						languageName: v.lang || "English",
+						quality: v.localService ? 400 : 300,
+						requiresNetwork: !v.localService
+					}));
+					if (mounted && vList.length > 0) setNativeVoices(vList);
+				};
+				mapBrowserVoices();
+				window.speechSynthesis.onvoiceschanged = mapBrowserVoices;
+			}
+		};
+		loadVoices();
+		return () => {
+			mounted = false;
+			stopNativeHumanPreview();
+		};
+	}, []);
 	const selectedVoice = (0, import_react.useMemo)(() => AI_VOICE_LIBRARY.find((v) => v.id === selectedVoiceId) || AI_VOICE_LIBRARY[0], [selectedVoiceId]);
 	const availableAccents = (0, import_react.useMemo)(() => {
 		const set = /* @__PURE__ */ new Set();
@@ -20152,10 +21581,45 @@ var TextToAiSheet = ({ t, playhead, initialText, onClose, onAddClipsAndMedia }) 
 		genderFilter,
 		accentFilter
 	]);
-	const runSynthesize = (customText, overrideVoice) => {
+	const matchedNativeVoiceName = (0, import_react.useMemo)(() => {
+		if (selectedNativeVoiceName) return selectedNativeVoiceName;
+		return nativeVoices.find((nv) => nv.locale.toLowerCase().startsWith(selectedVoice.languageCode.toLowerCase()))?.name || "";
+	}, [
+		selectedNativeVoiceName,
+		nativeVoices,
+		selectedVoice.languageCode
+	]);
+	const synthesizeBestAudio = async (customText, overrideVoice) => {
 		const voice = overrideVoice || selectedVoice;
+		const cleanText = (customText ?? text).trim() || "RStudio Voiceover";
+		const pitchMult = Math.max(.5, Math.min(2, Math.pow(2, pitch / 12)));
+		if (isAndroidNativeApp() && voiceChanger === "none") {
+			const nativeRes = await synthesizeNativeHumanWav({
+				text: cleanText,
+				language: voice.languageCode,
+				voiceName: matchedNativeVoiceName,
+				rate: speed,
+				pitch: pitchMult
+			});
+			if (nativeRes) {
+				const url = URL.createObjectURL(nativeRes.blob);
+				setLastPreviewUrl(url);
+				setLastPreviewBlob(nativeRes.blob);
+				setLastWaveform(nativeRes.waveform);
+				setLastDuration(nativeRes.duration);
+				setStatusMessage(`Human Voice Ready: ${nativeRes.duration}s WAV (${matchedNativeVoiceName || voice.name})`);
+				return {
+					blob: nativeRes.blob,
+					url,
+					duration: nativeRes.duration,
+					waveform: nativeRes.waveform,
+					voice,
+					usedHumanNative: true
+				};
+			}
+		}
 		const synth = synthesizeSpeechPcmOffline({
-			text: customText ?? text,
+			text: cleanText,
 			voice,
 			speed,
 			pitchSemitones: pitch,
@@ -20171,187 +21635,218 @@ var TextToAiSheet = ({ t, playhead, initialText, onClose, onAddClipsAndMedia }) 
 		const blob = encodeWavBlob(synth.samples, synth.sampleRate, synth.channels);
 		const url = URL.createObjectURL(blob);
 		setLastPreviewUrl(url);
+		setLastPreviewBlob(blob);
 		setLastWaveform(synth.waveform);
 		setLastDuration(synth.duration);
 		setStatusMessage(`Synthesized ${synth.duration}s WAV (${voice.name} · ${emotion})`);
 		return {
-			synth,
 			blob,
 			url,
-			voice
+			duration: synth.duration,
+			waveform: synth.waveform,
+			voice,
+			usedHumanNative: false
 		};
 	};
-	const handlePreview5s = () => {
-		const { url } = runSynthesize(text.slice(0, 140));
+	const handlePreview5s = async () => {
+		setIsBusy(true);
 		try {
+			const pitchMult = Math.max(.5, Math.min(2, Math.pow(2, pitch / 12)));
+			const snippet = text.trim().slice(0, 180) || "Welcome to RStudio.";
+			if (await speakNativeHumanPreview({
+				text: snippet,
+				language: selectedVoice.languageCode,
+				voiceName: matchedNativeVoiceName,
+				rate: speed,
+				pitch: pitchMult
+			})) {
+				setStatusMessage(`Playing natural human voice preview (${matchedNativeVoiceName || selectedVoice.language})...`);
+				return;
+			}
+			const res = await synthesizeBestAudio(snippet);
 			if (audioElRef.current) audioElRef.current.pause();
-			const audio = new Audio(url);
+			const audio = new Audio(res.url);
 			audioElRef.current = audio;
 			audio.play().catch(() => {});
 			setTimeout(() => audio.pause(), 5e3);
-		} catch {}
-	};
-	const handleDownloadWav = () => {
-		const { url, voice } = runSynthesize();
-		const a = document.createElement("a");
-		a.href = url;
-		a.download = `rstudio_tts_${voice.id}.wav`;
-		a.click();
-	};
-	const handleAddToTimeline = (withCaptions) => {
-		const { synth, blob, url, voice } = runSynthesize();
-		const mediaId = uid("tts_media");
-		const mediaAsset = {
-			id: mediaId,
-			name: `AI Voice: ${voice.name}`,
-			kind: "audio",
-			mimeType: "audio/wav",
-			duration: synth.duration,
-			thumbnails: [],
-			waveform: synth.waveform,
-			blob,
-			objectUrl: url
-		};
-		const clipsToAdd = [createDefaultClip({
-			trackId: "track_audio",
-			type: "audio",
-			name: `TTS · ${voice.name.split(" ")[0]}`,
-			startTime: Number(playhead.toFixed(2)),
-			duration: synth.duration,
-			sourceDuration: synth.duration,
-			mediaId,
-			volume: 1,
-			fadeIn,
-			fadeOut,
-			voiceEnhance,
-			noiseReduce,
-			voiceChanger,
-			ttsMeta: {
-				voiceId: voice.id,
-				language: voice.language,
-				accent: voice.accent,
-				emotion,
-				speed,
-				pitch,
-				scriptMode: scriptGenre
-			}
-		})];
-		if (withCaptions) {
-			const capClip = createDefaultClip({
-				trackId: "track_text",
-				type: "text",
-				name: `TTS Caption`,
-				startTime: Number(playhead.toFixed(2)),
-				duration: synth.duration,
-				sourceDuration: synth.duration,
-				textContent: text.trim().slice(0, 120),
-				transform: {
-					x: 0,
-					y: .28,
-					scaleX: 1,
-					scaleY: 1,
-					rotation: 0,
-					opacity: 1
-				},
-				textStyle: {
-					...createDefaultTextStyle(),
-					fontSize: 32,
-					bgColor: "#09090B",
-					bgOpacity: .72,
-					wordHighlightColor: "#22D3EE"
-				},
-				animation: {
-					...createDefaultAnimation(),
-					inId: "txt-word-highlight",
-					inDuration: synth.duration
-				},
-				captionsWords: buildWordTimings(text.trim().slice(0, 120), synth.duration)
-			});
-			clipsToAdd.push(capClip);
+		} finally {
+			setIsBusy(false);
 		}
-		onAddClipsAndMedia(clipsToAdd, [mediaAsset]);
-		setStatusMessage(withCaptions ? `Added AI audio (${synth.duration}s) + synced captions to timeline.` : `Added AI audio (${synth.duration}s) to timeline.`);
 	};
-	const handleGenerateDialogueTimeline = () => {
-		const turns = parseDialogueScript(dialogueScript, speakerAVoiceId, speakerBVoiceId);
-		if (turns.length === 0) return;
-		let cursor = Number(playhead.toFixed(2));
-		const clips = [];
-		const assets = [];
-		turns.forEach((turn, idx) => {
-			const voice = AI_VOICE_LIBRARY.find((v) => v.id === turn.voiceId) || selectedVoice;
-			const synth = synthesizeSpeechPcmOffline({
-				text: turn.text,
-				voice,
-				speed,
-				pitchSemitones: pitch,
-				emotion,
-				sampleRate,
-				channels,
-				voiceEnhance,
-				noiseReduce,
-				fadeIn,
-				fadeOut,
-				voiceChanger
-			});
-			const blob = encodeWavBlob(synth.samples, synth.sampleRate, synth.channels);
-			const url = URL.createObjectURL(blob);
-			const mediaId = uid("tts_dlg");
-			assets.push({
+	const handleStopPreview = async () => {
+		await stopNativeHumanPreview();
+		if (audioElRef.current) {
+			audioElRef.current.pause();
+			audioElRef.current = null;
+		}
+		setStatusMessage("Preview stopped.");
+	};
+	const handleDownloadWav = async () => {
+		setIsBusy(true);
+		try {
+			const res = lastPreviewBlob && lastPreviewUrl ? {
+				blob: lastPreviewBlob,
+				url: lastPreviewUrl,
+				voice: selectedVoice
+			} : await synthesizeBestAudio();
+			const fileName = `rstudio_voice_${res.voice.id}.wav`;
+			const saved = await saveExportBlobToDevice(res.blob, fileName, "audio/wav");
+			setStatusMessage(saved.savedNative && saved.path ? `Saved human voice WAV to ${saved.path}` : `Downloaded ${fileName}`);
+		} finally {
+			setIsBusy(false);
+		}
+	};
+	const handleAddToTimeline = async (withCaptions) => {
+		setIsBusy(true);
+		try {
+			const res = await synthesizeBestAudio();
+			const mediaId = uid("tts_media");
+			const mediaAsset = {
 				id: mediaId,
-				name: `${turn.speaker} (${voice.name})`,
+				name: `AI Voice: ${res.voice.name}`,
 				kind: "audio",
 				mimeType: "audio/wav",
-				duration: synth.duration,
+				duration: res.duration,
 				thumbnails: [],
-				waveform: synth.waveform,
-				blob,
-				objectUrl: url
-			});
-			clips.push(createDefaultClip({
+				waveform: res.waveform,
+				blob: res.blob,
+				objectUrl: res.url
+			};
+			const clipsToAdd = [createDefaultClip({
 				trackId: "track_audio",
 				type: "audio",
-				name: `${turn.speaker} #${idx + 1}`,
-				startTime: cursor,
-				duration: synth.duration,
-				sourceDuration: synth.duration,
+				name: `Voice · ${res.voice.name.split(" ")[0]}`,
+				startTime: Number(playhead.toFixed(2)),
+				duration: res.duration,
+				sourceDuration: res.duration,
 				mediaId,
+				volume: 1,
+				fadeIn,
+				fadeOut,
 				voiceEnhance,
 				noiseReduce,
-				voiceChanger
-			}), createDefaultClip({
-				trackId: "track_text",
-				type: "text",
-				name: `${turn.speaker} Line`,
-				startTime: cursor,
-				duration: synth.duration,
-				sourceDuration: synth.duration,
-				textContent: `${turn.speaker}: ${turn.text}`,
-				transform: {
-					x: 0,
-					y: .28,
-					scaleX: 1,
-					scaleY: 1,
-					rotation: 0,
-					opacity: 1
-				},
-				textStyle: {
-					...createDefaultTextStyle(),
-					fontSize: 30,
-					bgColor: "#09090B",
-					bgOpacity: .72
-				},
-				captionsWords: buildWordTimings(`${turn.speaker}: ${turn.text}`, synth.duration)
-			}));
-			cursor = Number((cursor + synth.duration + .15).toFixed(2));
-		});
-		onAddClipsAndMedia(clips, assets);
-		setStatusMessage(`Added ${turns.length} multi-speaker dialogue clips & captions.`);
+				voiceChanger,
+				ttsMeta: {
+					voiceId: res.voice.id,
+					language: res.voice.language,
+					accent: res.voice.accent,
+					emotion,
+					speed,
+					pitch,
+					scriptMode: scriptGenre
+				}
+			})];
+			if (withCaptions) {
+				const capText = text.trim().slice(0, 120) || "Voiceover";
+				const capClip = createDefaultClip({
+					trackId: "track_text",
+					type: "text",
+					name: `Voice Caption`,
+					startTime: Number(playhead.toFixed(2)),
+					duration: res.duration,
+					sourceDuration: res.duration,
+					textContent: capText,
+					transform: {
+						x: 0,
+						y: .28,
+						scaleX: 1,
+						scaleY: 1,
+						rotation: 0,
+						opacity: 1
+					},
+					textStyle: {
+						...createDefaultTextStyle(),
+						fontSize: 32,
+						bgColor: "#09090B",
+						bgOpacity: .72,
+						wordHighlightColor: "#22D3EE"
+					},
+					animation: {
+						...createDefaultAnimation(),
+						inId: "txt-word-highlight",
+						inDuration: res.duration
+					},
+					captionsWords: buildWordTimings(capText, res.duration)
+				});
+				clipsToAdd.push(capClip);
+			}
+			onAddClipsAndMedia(clipsToAdd, [mediaAsset]);
+			setStatusMessage(withCaptions ? `Added ${res.usedHumanNative ? "human " : ""}voice (${res.duration}s) + synced captions to timeline.` : `Added ${res.usedHumanNative ? "human " : ""}voice (${res.duration}s) to timeline.`);
+		} finally {
+			setIsBusy(false);
+		}
+	};
+	const handleGenerateDialogueTimeline = async () => {
+		const turns = parseDialogueScript(dialogueScript, speakerAVoiceId, speakerBVoiceId);
+		if (turns.length === 0) return;
+		setIsBusy(true);
+		try {
+			let cursor = Number(playhead.toFixed(2));
+			const clips = [];
+			const assets = [];
+			for (let idx = 0; idx < turns.length; idx++) {
+				const turn = turns[idx];
+				const voice = AI_VOICE_LIBRARY.find((v) => v.id === turn.voiceId) || selectedVoice;
+				const synthRes = await synthesizeBestAudio(turn.text, voice);
+				const mediaId = uid("tts_dlg");
+				assets.push({
+					id: mediaId,
+					name: `${turn.speaker} (${voice.name})`,
+					kind: "audio",
+					mimeType: "audio/wav",
+					duration: synthRes.duration,
+					thumbnails: [],
+					waveform: synthRes.waveform,
+					blob: synthRes.blob,
+					objectUrl: synthRes.url
+				});
+				clips.push(createDefaultClip({
+					trackId: "track_audio",
+					type: "audio",
+					name: `${turn.speaker} #${idx + 1}`,
+					startTime: cursor,
+					duration: synthRes.duration,
+					sourceDuration: synthRes.duration,
+					mediaId,
+					voiceEnhance,
+					noiseReduce,
+					voiceChanger
+				}), createDefaultClip({
+					trackId: "track_text",
+					type: "text",
+					name: `${turn.speaker} Line`,
+					startTime: cursor,
+					duration: synthRes.duration,
+					sourceDuration: synthRes.duration,
+					textContent: `${turn.speaker}: ${turn.text}`,
+					transform: {
+						x: 0,
+						y: .28,
+						scaleX: 1,
+						scaleY: 1,
+						rotation: 0,
+						opacity: 1
+					},
+					textStyle: {
+						...createDefaultTextStyle(),
+						fontSize: 30,
+						bgColor: "#09090B",
+						bgOpacity: .72
+					},
+					captionsWords: buildWordTimings(`${turn.speaker}: ${turn.text}`, synthRes.duration)
+				}));
+				cursor = Number((cursor + synthRes.duration + .15).toFixed(2));
+			}
+			onAddClipsAndMedia(clips, assets);
+			setStatusMessage(`Added ${turns.length} multi-speaker dialogue clips & captions.`);
+		} finally {
+			setIsBusy(false);
+		}
 	};
 	return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-		className: "flex max-h-[60vh] flex-col border-t border-zinc-200 bg-white dark:border-zinc-800 dark:bg-[#141418]",
+		className: "flex max-h-[48dvh] flex-col border-t border-zinc-200 bg-white dark:border-zinc-800 dark:bg-[#141418]",
 		children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-			className: "flex items-center justify-between border-b border-zinc-200 px-3 py-2 dark:border-zinc-800",
+			className: "flex items-center justify-between border-b border-zinc-200 px-3 py-1.5 dark:border-zinc-800",
 			children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
 				className: "flex items-center gap-1 overflow-x-auto no-scrollbar",
 				children: [
@@ -20416,8 +21911,8 @@ var TextToAiSheet = ({ t, playhead, initialText, onClose, onAddClipsAndMedia }) 
 											type: "text",
 											value: scriptTopic,
 											onChange: (e) => setScriptTopic(e.target.value),
-											placeholder: "Topic for offline AI script...",
-											className: "min-w-[160px] flex-1 rounded-lg border border-zinc-300 bg-white px-2.5 py-1.5 dark:border-zinc-700 dark:bg-[#141418]"
+											placeholder: "Topic for AI script...",
+											className: "min-w-[140px] flex-1 rounded-lg border border-zinc-300 bg-white px-2.5 py-1.5 dark:border-zinc-700 dark:bg-[#141418]"
 										}),
 										/* @__PURE__ */ (0, import_jsx_runtime.jsx)("select", {
 											value: scriptGenre,
@@ -20467,23 +21962,44 @@ var TextToAiSheet = ({ t, playhead, initialText, onClose, onAddClipsAndMedia }) 
 								}),
 								/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
 									className: "mt-1 flex justify-between text-[10px] text-zinc-500 tabular-nums",
-									children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", { children: [
-										"Selected Voice: ",
-										selectedVoice.name,
-										" · ",
-										selectedVoice.accent
-									] }), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", { children: [text.length, " / 2500 chars"] })]
+									children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: nativeVoices.length > 0 ? `Device Human Voice Engine Active (${nativeVoices.length} voices)` : `Selected Voice: ${selectedVoice.name}` }), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", { children: [text.length, " / 2500 chars"] })]
 								})
 							]
 						}),
 						/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
 							className: "grid gap-2.5 sm:grid-cols-2 lg:grid-cols-4",
 							children: [
+								nativeVoices.length > 0 && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("label", {
+									className: "block",
+									children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+										className: "mb-1 block font-medium text-emerald-600 dark:text-emerald-400",
+										children: "Human Voice Engine"
+									}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("select", {
+										value: selectedNativeVoiceName,
+										onChange: (e) => setSelectedNativeVoiceName(e.target.value),
+										className: "w-full rounded-lg border border-emerald-500/40 bg-zinc-50 px-2 py-1.5 dark:bg-[#222228]",
+										children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("option", {
+											value: "",
+											children: [
+												"Auto Match Locale (",
+												selectedVoice.languageCode,
+												")"
+											]
+										}), nativeVoices.map((nv) => /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("option", {
+											value: nv.name,
+											children: [
+												nv.locale,
+												" · ",
+												nv.name
+											]
+										}, nv.name))]
+									})]
+								}),
 								/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("label", {
 									className: "block",
 									children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
 										className: "mb-1 block font-medium",
-										children: "Voice"
+										children: "Voice Profile"
 									}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("select", {
 										value: selectedVoiceId,
 										onChange: (e) => setSelectedVoiceId(e.target.value),
@@ -20516,50 +22032,52 @@ var TextToAiSheet = ({ t, playhead, initialText, onClose, onAddClipsAndMedia }) 
 										}, em))
 									})]
 								}),
-								/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("label", {
-									className: "block",
-									children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
-										className: "mb-1 block font-medium tabular-nums",
-										children: [
-											t.ttsSuite.speed,
-											": ",
-											speed.toFixed(2),
-											"x"
-										]
-									}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("input", {
-										type: "range",
-										min: .5,
-										max: 2,
-										step: .05,
-										value: speed,
-										onChange: (e) => setSpeed(Number(e.target.value)),
-										className: "w-full accent-cyan-500"
-									})]
-								}),
-								/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("label", {
-									className: "block",
-									children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
-										className: "mb-1 block font-medium tabular-nums",
-										children: [
-											t.ttsSuite.pitch,
-											": ",
-											pitch > 0 ? `+${pitch}` : pitch,
-											" st"
-										]
-									}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("input", {
-										type: "range",
-										min: -12,
-										max: 12,
-										step: 1,
-										value: pitch,
-										onChange: (e) => setPitch(Number(e.target.value)),
-										className: "w-full accent-violet-500"
+								/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+									className: "grid grid-cols-2 gap-2",
+									children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("label", {
+										className: "block",
+										children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
+											className: "mb-1 block font-medium tabular-nums",
+											children: [
+												t.ttsSuite.speed,
+												": ",
+												speed.toFixed(2),
+												"x"
+											]
+										}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("input", {
+											type: "range",
+											min: .5,
+											max: 2,
+											step: .05,
+											value: speed,
+											onChange: (e) => setSpeed(Number(e.target.value)),
+											className: "w-full accent-cyan-500"
+										})]
+									}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("label", {
+										className: "block",
+										children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
+											className: "mb-1 block font-medium tabular-nums",
+											children: [
+												t.ttsSuite.pitch,
+												": ",
+												pitch > 0 ? `+${pitch}` : pitch,
+												" st"
+											]
+										}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("input", {
+											type: "range",
+											min: -12,
+											max: 12,
+											step: 1,
+											value: pitch,
+											onChange: (e) => setPitch(Number(e.target.value)),
+											className: "w-full accent-violet-500"
+										})]
 									})]
 								})
 							]
 						}),
 						lastWaveform.length > 0 && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-							className: "flex h-10 items-end gap-[2px] rounded-xl border border-zinc-200 bg-zinc-50 px-2 py-1.5 dark:border-zinc-800 dark:bg-[#09090B]",
+							className: "flex h-9 items-end gap-[2px] rounded-xl border border-zinc-200 bg-zinc-50 px-2 py-1 dark:border-zinc-800 dark:bg-[#09090B]",
 							children: [lastWaveform.map((amp, i) => /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
 								style: { height: `${Math.max(12, amp * 100)}%` },
 								className: "flex-1 rounded-full bg-cyan-500/80"
@@ -20573,32 +22091,44 @@ var TextToAiSheet = ({ t, playhead, initialText, onClose, onAddClipsAndMedia }) 
 							children: [
 								/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
 									type: "button",
+									disabled: isBusy,
 									onClick: handlePreview5s,
-									className: "inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-zinc-300 px-3.5 py-2 font-semibold hover:bg-zinc-100 dark:border-zinc-700 dark:hover:bg-zinc-800",
+									className: "inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border border-zinc-300 px-3 py-1.5 font-semibold hover:bg-zinc-100 disabled:opacity-50 dark:border-zinc-700 dark:hover:bg-zinc-800",
 									children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Play, { className: "h-3.5 w-3.5" }), t.ttsSuite.preview5s]
+								}),
+								/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+									type: "button",
+									onClick: handleStopPreview,
+									"aria-label": "Stop preview",
+									className: "inline-flex min-h-[38px] items-center gap-1 rounded-xl border border-zinc-300 px-2.5 py-1.5 font-semibold hover:bg-zinc-100 dark:border-zinc-700 dark:hover:bg-zinc-800",
+									children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Square, { className: "h-3 w-3" })
 								}),
 								/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
 									type: "button",
-									onClick: () => runSynthesize(),
-									className: "inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-zinc-300 px-3.5 py-2 font-semibold hover:bg-zinc-100 dark:border-zinc-700 dark:hover:bg-zinc-800",
+									disabled: isBusy,
+									onClick: () => synthesizeBestAudio(),
+									className: "inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border border-zinc-300 px-3 py-1.5 font-semibold hover:bg-zinc-100 disabled:opacity-50 dark:border-zinc-700 dark:hover:bg-zinc-800",
 									children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(RefreshCw, { className: "h-3.5 w-3.5" }), t.ttsSuite.generateSpeech]
 								}),
 								/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
 									type: "button",
+									disabled: isBusy,
 									onClick: () => handleAddToTimeline(false),
-									className: "inline-flex min-h-[40px] items-center gap-1.5 rounded-xl bg-cyan-600 px-4 py-2 font-semibold text-white hover:bg-cyan-500 dark:bg-cyan-500 dark:text-zinc-950",
+									className: "inline-flex min-h-[38px] items-center gap-1.5 rounded-xl bg-cyan-600 px-3.5 py-1.5 font-semibold text-white hover:bg-cyan-500 disabled:opacity-50 dark:bg-cyan-500 dark:text-zinc-950",
 									children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Plus, { className: "h-4 w-4" }), t.ttsSuite.addToTimeline]
 								}),
 								/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
 									type: "button",
+									disabled: isBusy,
 									onClick: () => handleAddToTimeline(true),
-									className: "inline-flex min-h-[40px] items-center gap-1.5 rounded-xl bg-violet-600 px-4 py-2 font-semibold text-white hover:bg-violet-500",
+									className: "inline-flex min-h-[38px] items-center gap-1.5 rounded-xl bg-violet-600 px-3.5 py-1.5 font-semibold text-white hover:bg-violet-500 disabled:opacity-50",
 									children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Captions, { className: "h-4 w-4" }), t.ttsSuite.addWithCaptions]
 								}),
 								/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
 									type: "button",
+									disabled: isBusy,
 									onClick: handleDownloadWav,
-									className: "inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-zinc-300 px-3 py-2 font-semibold hover:bg-zinc-100 dark:border-zinc-700 dark:hover:bg-zinc-800",
+									className: "inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border border-zinc-300 px-3 py-1.5 font-semibold hover:bg-zinc-100 disabled:opacity-50 dark:border-zinc-700 dark:hover:bg-zinc-800",
 									children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Download, { className: "h-3.5 w-3.5" }), t.ttsSuite.downloadAudio]
 								})
 							]
@@ -20804,8 +22334,9 @@ var TextToAiSheet = ({ t, playhead, initialText, onClose, onAddClipsAndMedia }) 
 						}),
 						/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
 							type: "button",
+							disabled: isBusy,
 							onClick: handleGenerateDialogueTimeline,
-							className: "inline-flex min-h-[40px] items-center gap-2 rounded-xl bg-violet-600 px-4 py-2 font-semibold text-white",
+							className: "inline-flex min-h-[40px] items-center gap-2 rounded-xl bg-violet-600 px-4 py-2 font-semibold text-white disabled:opacity-50",
 							children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Users, { className: "h-4 w-4" }), "Synthesize Multi-Voice Dialogue to Timeline"]
 						})
 					]
@@ -20847,7 +22378,7 @@ var TextToAiSheet = ({ t, playhead, initialText, onClose, onAddClipsAndMedia }) 
 										children: [
 											/* @__PURE__ */ (0, import_jsx_runtime.jsx)("option", {
 												value: "none",
-												children: "Natural (None)"
+												children: "Natural Human (None)"
 											}),
 											/* @__PURE__ */ (0, import_jsx_runtime.jsx)("option", {
 												value: "deep",
@@ -20924,7 +22455,7 @@ var TextToAiSheet = ({ t, playhead, initialText, onClose, onAddClipsAndMedia }) 
 							children: [
 								/* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
 									className: "font-semibold",
-									children: "Offline Audio Export Spec"
+									children: "Audio Export Spec"
 								}),
 								/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("label", {
 									className: "block",
@@ -21160,9 +22691,9 @@ var SPEED_CURVES = [
 var ClipInspectorSheets = ({ panel, project, mediaMap, selectedClip, playhead, onClose, onUpdateClip, onUpdateProject, onAddClips, onTriggerMediaImport }) => {
 	if (!panel) return null;
 	return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-		className: "flex max-h-[46vh] flex-col border-t border-zinc-200 bg-white dark:border-zinc-800 dark:bg-[#141418]",
+		className: "flex max-h-[40dvh] flex-col border-t border-zinc-200 bg-white dark:border-zinc-800 dark:bg-[#141418]",
 		children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-			className: "flex items-center justify-between border-b border-zinc-200 px-3 py-2 dark:border-zinc-800",
+			className: "flex items-center justify-between border-b border-zinc-200 px-3 py-1.5 dark:border-zinc-800",
 			children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
 				className: "text-xs font-semibold capitalize text-zinc-900 dark:text-zinc-100",
 				children: panel === "motionBlur" ? "Motion Blur" : panel
@@ -21668,20 +23199,22 @@ var ClipInspectorSheets = ({ panel, project, mediaMap, selectedClip, playhead, o
 	});
 };
 // src/ui/ExportModal.tsx
-var ExportModal = ({ project, mediaMap, t, onClose }) => {
+var ExportModal = ({ project, mediaMap, adSettings, t, onClose }) => {
 	const [resolution, setResolution] = (0, import_react.useState)(project.resolution);
 	const [fps, setFps] = (0, import_react.useState)(project.fps);
 	const [audioOnly, setAudioOnly] = (0, import_react.useState)(false);
 	const [progress, setProgress] = (0, import_react.useState)(0);
 	const [isExporting, setIsExporting] = (0, import_react.useState)(false);
-	const [downloadUrl, setDownloadUrl] = (0, import_react.useState)(null);
+	const [exportedBlob, setExportedBlob] = (0, import_react.useState)(null);
 	const [downloadExt, setDownloadExt] = (0, import_react.useState)("webm");
+	const [savedNotice, setSavedNotice] = (0, import_react.useState)("");
 	const duration = calculateProjectDuration(project.clips);
 	const estMb = audioOnly ? (duration * .17).toFixed(1) : Math.max(1.2, duration * (resolution === "4K" ? 4 : resolution === "2K" ? 2.2 : resolution === "1080p" ? 1.2 : .7) * (fps / 30) * 1.4).toFixed(1);
 	const handleStartExport = async () => {
 		setIsExporting(true);
 		setProgress(2);
-		setDownloadUrl(null);
+		setExportedBlob(null);
+		setSavedNotice("");
 		if (audioOnly) {
 			setDownloadExt("wav");
 			const targetRate = 44100;
@@ -21742,7 +23275,7 @@ var ExportModal = ({ project, mediaMap, t, onClose }) => {
 				}).samples, targetRate, 2);
 			})();
 			setProgress(100);
-			setDownloadUrl(URL.createObjectURL(wavBlob));
+			setExportedBlob(wavBlob);
 			setIsExporting(false);
 			return;
 		}
@@ -21830,10 +23363,11 @@ var ExportModal = ({ project, mediaMap, t, onClose }) => {
 			recorder.stop();
 			const finalBlob = await donePromise;
 			setProgress(100);
-			setDownloadUrl(URL.createObjectURL(finalBlob));
+			setExportedBlob(finalBlob);
 			setIsExporting(false);
 			return;
 		} catch {}
+		setDownloadExt("webp");
 		renderProjectFrame(ctx, canvas.width, canvas.height, {
 			project,
 			playhead: 0,
@@ -21844,8 +23378,19 @@ var ExportModal = ({ project, mediaMap, t, onClose }) => {
 		});
 		const fallbackBlob = await new Promise((resolve) => canvas.toBlob((b) => resolve(b || new Blob()), "image/webp", .9));
 		setProgress(100);
-		setDownloadUrl(URL.createObjectURL(fallbackBlob));
+		setExportedBlob(fallbackBlob);
 		setIsExporting(false);
+	};
+	const fileName = `${project.title.replace(/[^a-zA-Z0-9_-]+/g, "_") || "rstudio_export"}.${downloadExt}`;
+	const mimeType = downloadExt === "wav" ? "audio/wav" : downloadExt === "webp" ? "image/webp" : "video/webm";
+	const handleSaveToDevice = async () => {
+		if (!exportedBlob) return;
+		const res = await saveExportBlobToDevice(exportedBlob, fileName, mimeType);
+		setSavedNotice(res.savedNative && res.path ? `Saved to ${res.path}` : `Saved ${fileName} to Downloads`);
+	};
+	const handleShare = async () => {
+		if (!exportedBlob) return;
+		await shareExportBlobNative(exportedBlob, fileName, mimeType);
 	};
 	return /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
 		role: "dialog",
@@ -21944,26 +23489,43 @@ var ExportModal = ({ project, mediaMap, t, onClose }) => {
 							})
 						})]
 					}),
-					downloadUrl ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("a", {
-						href: downloadUrl,
-						download: `${project.title.replace(/\s+/g, "_")}.${downloadExt}`,
-						className: "flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl bg-emerald-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-emerald-500",
-						children: [
-							/* @__PURE__ */ (0, import_jsx_runtime.jsx)(CircleCheck, { className: "h-4 w-4" }),
-							/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Download, { className: "h-4 w-4" }),
-							/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", { children: [
-								t.exportModal.downloadFile,
-								" (.",
-								downloadExt.toUpperCase(),
-								")"
-							] })
-						]
+					savedNotice && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+						className: "rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-3 py-2 font-medium text-emerald-700 dark:text-emerald-300",
+						children: savedNotice
+					}),
+					exportedBlob ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+						className: "flex gap-2",
+						children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
+							type: "button",
+							onClick: handleSaveToDevice,
+							className: "flex min-h-[44px] flex-1 items-center justify-center gap-2 rounded-xl bg-emerald-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-emerald-500",
+							children: [
+								/* @__PURE__ */ (0, import_jsx_runtime.jsx)(CircleCheck, { className: "h-4 w-4" }),
+								/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Download, { className: "h-4 w-4" }),
+								/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", { children: [
+									t.exportModal.downloadFile,
+									" (.",
+									downloadExt.toUpperCase(),
+									")"
+								] })
+							]
+						}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+							type: "button",
+							"aria-label": "Share exported file",
+							onClick: handleShare,
+							className: "flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl border border-zinc-300 px-3.5 py-2.5 text-sm font-semibold hover:bg-zinc-100 dark:border-zinc-700 dark:hover:bg-zinc-800",
+							children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Share2, { className: "h-4 w-4" })
+						})]
 					}) : /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
 						type: "button",
 						disabled: isExporting,
 						onClick: handleStartExport,
 						className: "flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl bg-cyan-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-cyan-500 disabled:opacity-50 dark:bg-cyan-500 dark:text-zinc-950",
 						children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: isExporting ? `${progress}%` : t.exportModal.startExport })
+					}),
+					/* @__PURE__ */ (0, import_jsx_runtime.jsx)(AdSlot, {
+						adSettings,
+						slotType: "export"
 					})
 				]
 			})]
@@ -21971,7 +23533,7 @@ var ExportModal = ({ project, mediaMap, t, onClose }) => {
 	});
 };
 // src/ui/EditorWorkspace.tsx
-var EditorWorkspace = ({ project, t, mediaMap, hapticsEnabled, customFonts, customPresets, onSaveProject, onExitToProjects, onAddMediaAssets, onAddCustomFont, onSaveTextPreset }) => {
+var EditorWorkspace = ({ project, t, mediaMap, hapticsEnabled, adSettings, customFonts, customPresets, onSaveProject, onExitToProjects, onAddMediaAssets, onAddCustomFont, onSaveTextPreset }) => {
 	const [past, setPast] = (0, import_react.useState)([]);
 	const [future, setFuture] = (0, import_react.useState)([]);
 	const [playhead, setPlayhead] = (0, import_react.useState)(0);
@@ -21980,14 +23542,29 @@ var EditorWorkspace = ({ project, t, mediaMap, hapticsEnabled, customFonts, cust
 	const [selectedClipId, setSelectedClipId] = (0, import_react.useState)(null);
 	const [activeSheet, setActiveSheet] = (0, import_react.useState)({ kind: "none" });
 	const [showExport, setShowExport] = (0, import_react.useState)(false);
+	const [toastMsg, setToastMsg] = (0, import_react.useState)(null);
 	const fileInputRef = (0, import_react.useRef)(null);
 	const importTargetRef = (0, import_react.useRef)("video");
-	const activeAudioNodesRef = (0, import_react.useRef)([]);
+	const audioPoolRef = (0, import_react.useRef)(/* @__PURE__ */ new Map());
+	const projectRef = (0, import_react.useRef)(project);
+	projectRef.current = project;
 	const totalDuration = (0, import_react.useMemo)(() => calculateProjectDuration(project.clips), [project.clips]);
 	const selectedClip = (0, import_react.useMemo)(() => project.clips.find((c) => c.id === selectedClipId) || null, [project.clips, selectedClipId]);
+	const showToast = (msg) => {
+		setToastMsg(msg);
+	};
+	(0, import_react.useEffect)(() => {
+		if (!toastMsg) return;
+		const timer = setTimeout(() => setToastMsg(null), 2600);
+		return () => clearTimeout(timer);
+	}, [toastMsg]);
+	const recordSnapshotForUndo = () => {
+		setPast((prev) => [...prev.slice(-29), projectRef.current]);
+		setFuture([]);
+	};
 	const commitProject = (next, recordHistory = true) => {
 		if (recordHistory) {
-			setPast((prev) => [...prev.slice(-29), project]);
+			setPast((prev) => [...prev.slice(-29), projectRef.current]);
 			setFuture([]);
 		}
 		onSaveProject(next);
@@ -21996,38 +23573,24 @@ var EditorWorkspace = ({ project, t, mediaMap, hapticsEnabled, customFonts, cust
 		if (past.length === 0) return;
 		const prev = past[past.length - 1];
 		setPast((p) => p.slice(0, -1));
-		setFuture((f) => [project, ...f]);
+		setFuture((f) => [projectRef.current, ...f]);
 		onSaveProject(prev);
+		showToast("Undid last change");
 	};
 	const handleRedo = () => {
 		if (future.length === 0) return;
 		const next = future[0];
 		setFuture((f) => f.slice(1));
-		setPast((p) => [...p, project]);
+		setPast((p) => [...p, projectRef.current]);
 		onSaveProject(next);
+		showToast("Redid change");
 	};
 	(0, import_react.useEffect)(() => {
-		if (!isPlaying) {
-			activeAudioNodesRef.current.forEach((a) => a.pause());
-			activeAudioNodesRef.current = [];
-			return;
-		}
-		project.clips.forEach((c) => {
-			if (c.type !== "audio" || c.muted || !c.mediaId) return;
-			const asset = mediaMap.get(c.mediaId);
-			if (!asset?.objectUrl) return;
-			if (playhead >= c.startTime && playhead <= c.startTime + c.duration) {
-				const audio = new Audio(asset.objectUrl);
-				audio.volume = Math.min(1, c.volume);
-				audio.currentTime = Math.max(0, playhead - c.startTime + c.inPoint);
-				audio.play().catch(() => {});
-				activeAudioNodesRef.current.push(audio);
-			}
-		});
+		if (!isPlaying) return;
 		let rafId = 0;
 		let lastTs = performance.now();
 		const tick = (now) => {
-			const dt = (now - lastTs) / 1e3;
+			const dt = Math.min(.1, (now - lastTs) / 1e3);
 			lastTs = now;
 			setPlayhead((prev) => {
 				const next = prev + dt;
@@ -22040,16 +23603,60 @@ var EditorWorkspace = ({ project, t, mediaMap, hapticsEnabled, customFonts, cust
 			rafId = requestAnimationFrame(tick);
 		};
 		rafId = requestAnimationFrame(tick);
-		return () => {
-			cancelAnimationFrame(rafId);
-			activeAudioNodesRef.current.forEach((a) => a.pause());
-			activeAudioNodesRef.current = [];
-		};
+		return () => cancelAnimationFrame(rafId);
 	}, [isPlaying, totalDuration]);
+	(0, import_react.useEffect)(() => {
+		const pool = audioPoolRef.current;
+		if (!isPlaying) {
+			pool.forEach((audio) => {
+				if (!audio.paused) audio.pause();
+			});
+			return;
+		}
+		const activeIds = /* @__PURE__ */ new Set();
+		project.clips.forEach((clip) => {
+			if (clip.type !== "audio" || clip.muted || !clip.mediaId) return;
+			if (project.tracks.find((tr) => tr.id === clip.trackId)?.muted) return;
+			const asset = mediaMap.get(clip.mediaId);
+			if (!asset?.objectUrl) return;
+			if (!(playhead >= clip.startTime && playhead < clip.startTime + clip.duration)) return;
+			activeIds.add(clip.id);
+			let audio = pool.get(clip.id);
+			if (!audio || audio.src !== asset.objectUrl) {
+				audio = new Audio(asset.objectUrl);
+				pool.set(clip.id, audio);
+			}
+			const localTime = playhead - clip.startTime;
+			const targetTime = Math.max(0, clip.inPoint + localTime * clip.speed.rate);
+			if (Math.abs(audio.currentTime - targetTime) > .25) audio.currentTime = targetTime;
+			let vol = clip.volume;
+			if (clip.fadeIn > 0 && localTime < clip.fadeIn) vol *= localTime / clip.fadeIn;
+			if (clip.fadeOut > 0 && clip.duration - localTime < clip.fadeOut) vol *= Math.max(0, (clip.duration - localTime) / clip.fadeOut);
+			audio.volume = Math.max(0, Math.min(1, vol));
+			audio.playbackRate = Math.max(.5, Math.min(2.5, clip.speed.rate || 1));
+			if (audio.paused) audio.play().catch(() => {});
+		});
+		pool.forEach((audio, clipId) => {
+			if (!activeIds.has(clipId) && !audio.paused) audio.pause();
+		});
+	}, [
+		isPlaying,
+		playhead,
+		project.clips,
+		project.tracks,
+		mediaMap
+	]);
+	(0, import_react.useEffect)(() => {
+		const pool = audioPoolRef.current;
+		return () => {
+			pool.forEach((a) => a.pause());
+			pool.clear();
+		};
+	}, []);
 	const handleTriggerImport = (target) => {
 		importTargetRef.current = target;
 		if (fileInputRef.current) {
-			fileInputRef.current.accept = target === "audio" ? "audio/*" : "video/*,image/*";
+			fileInputRef.current.accept = target === "audio" ? "audio/*,.mp3,.wav,.m4a,.aac,.ogg" : "video/*,image/*,.mp4,.mov,.webm,.mkv,.jpg,.jpeg,.png,.webp";
 			fileInputRef.current.click();
 		}
 	};
@@ -22067,7 +23674,7 @@ var EditorWorkspace = ({ project, t, mediaMap, hapticsEnabled, customFonts, cust
 			const target = importTargetRef.current;
 			const clipType = asset.kind === "audio" ? "audio" : target === "overlay" ? "overlay" : asset.kind === "photo" ? "photo" : "video";
 			const trackId = clipType === "audio" ? "track_audio" : clipType === "overlay" ? "track_overlay" : "track_video";
-			const dur = Math.max(1.5, Math.min(20, asset.duration || 5));
+			const dur = Math.max(1.5, Math.min(30, asset.duration || 5));
 			newClips.push(createDefaultClip({
 				trackId,
 				type: clipType,
@@ -22081,34 +23688,65 @@ var EditorWorkspace = ({ project, t, mediaMap, hapticsEnabled, customFonts, cust
 		}
 		onAddMediaAssets(importedAssets);
 		commitProject({
-			...project,
-			clips: [...project.clips, ...newClips],
+			...projectRef.current,
+			clips: [...projectRef.current.clips, ...newClips],
 			updatedAt: Date.now()
 		});
 		if (newClips[0]) setSelectedClipId(newClips[0].id);
+		showToast(`Imported ${newClips.length} media item${newClips.length > 1 ? "s" : ""}`);
 	};
-	const handleUpdateClip = (clipId, patch) => {
+	const handleUpdateClip = (clipId, patch, recordHistory = true) => {
 		commitProject({
-			...project,
+			...projectRef.current,
 			updatedAt: Date.now(),
-			clips: project.clips.map((c) => c.id === clipId ? {
+			clips: projectRef.current.clips.map((c) => c.id === clipId ? {
 				...c,
 				...patch
 			} : c)
-		}, false);
+		}, recordHistory);
 	};
 	const handleAddClips = (clips) => {
 		commitProject({
-			...project,
+			...projectRef.current,
 			updatedAt: Date.now(),
-			clips: [...project.clips, ...clips]
+			clips: [...projectRef.current.clips, ...clips]
 		});
 		if (clips[0]) setSelectedClipId(clips[0].id);
+	};
+	const handleSplitSelected = () => {
+		if (!selectedClip) return;
+		if (playhead <= selectedClip.startTime + .2 || playhead >= selectedClip.startTime + selectedClip.duration - .2) {
+			showToast("Move playhead inside the clip to split it");
+			return;
+		}
+		const next = splitClipAtTime(projectRef.current, selectedClip.id, playhead);
+		commitProject(next);
+		showToast("Clip split");
+	};
+	const handleDuplicateSelected = (clipId) => {
+		const id = clipId || selectedClip?.id;
+		if (!id) return;
+		const res = duplicateClip(projectRef.current, id);
+		if (res.newClipId) {
+			commitProject(res.project);
+			setSelectedClipId(res.newClipId);
+			showToast("Clip duplicated");
+		}
+	};
+	const handleDeleteSelected = (clipId) => {
+		const id = clipId || selectedClip?.id;
+		if (!id) return;
+		commitProject(deleteClip(projectRef.current, id));
+		if (selectedClipId === id) {
+			setSelectedClipId(null);
+			setActiveSheet({ kind: "none" });
+		}
+		showToast("Clip removed");
 	};
 	const handleToggleKeyframe = () => {
 		if (!selectedClip) return;
 		const localTime = Math.max(0, Math.min(selectedClip.duration, playhead - selectedClip.startTime));
-		const next = toggleKeyframeAtTime(project, selectedClip.id, localTime, "x", selectedClip.transform.x, "ease-in-out");
+		const next = toggleKeyframeAtTime(projectRef.current, selectedClip.id, localTime, "x", selectedClip.transform.x, "ease-in-out");
 		commitProject(next);
 	};
 	const hasKeyframeHere = (0, import_react.useMemo)(() => {
@@ -22117,7 +23755,7 @@ var EditorWorkspace = ({ project, t, mediaMap, hapticsEnabled, customFonts, cust
 		return selectedClip.keyframes.some((k) => Math.abs(k.timeOffset - localTime) < .09);
 	}, [selectedClip, playhead]);
 	return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-		className: "flex h-dvh w-full flex-col overflow-hidden bg-zinc-50 text-zinc-950 dark:bg-[#09090B] dark:text-zinc-100",
+		className: "relative flex h-dvh w-full flex-col overflow-hidden bg-zinc-50 text-zinc-950 dark:bg-[#09090B] dark:text-zinc-100",
 		children: [
 			/* @__PURE__ */ (0, import_jsx_runtime.jsx)("input", {
 				ref: fileInputRef,
@@ -22126,15 +23764,20 @@ var EditorWorkspace = ({ project, t, mediaMap, hapticsEnabled, customFonts, cust
 				onChange: handleFilesSelected,
 				className: "hidden"
 			}),
+			toastMsg && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+				role: "status",
+				className: "pointer-events-none fixed left-1/2 top-14 z-50 -translate-x-1/2 rounded-xl border border-cyan-500/40 bg-zinc-950/90 px-3.5 py-1.5 text-xs font-semibold text-cyan-200 shadow-lg backdrop-blur-md",
+				children: toastMsg
+			}),
 			/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("header", {
-				className: "flex h-13 shrink-0 items-center justify-between gap-2 border-b border-zinc-200 bg-white px-2.5 sm:px-3 dark:border-zinc-800 dark:bg-[#141418]",
+				className: "flex h-12 shrink-0 items-center justify-between gap-2 border-b border-zinc-200 bg-white px-2 sm:px-3 dark:border-zinc-800 dark:bg-[#141418]",
 				children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-					className: "flex min-w-0 items-center gap-2",
+					className: "flex min-w-0 items-center gap-1.5",
 					children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
 						type: "button",
 						"aria-label": "Back to Projects",
 						onClick: onExitToProjects,
-						className: "flex min-h-[40px] min-w-[40px] shrink-0 items-center justify-center rounded-xl text-zinc-700 hover:bg-zinc-100 dark:text-zinc-200 dark:hover:bg-[#222228]",
+						className: "flex min-h-[38px] min-w-[38px] shrink-0 items-center justify-center rounded-xl text-zinc-700 hover:bg-zinc-100 dark:text-zinc-200 dark:hover:bg-[#222228]",
 						children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(ArrowLeft, { className: "h-5 w-5" })
 					}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
 						className: "hidden min-w-0 sm:block",
@@ -22156,7 +23799,7 @@ var EditorWorkspace = ({ project, t, mediaMap, hapticsEnabled, customFonts, cust
 								...project,
 								resolution: e.target.value
 							}),
-							className: "rounded-lg border border-zinc-200 bg-zinc-50 px-2 py-1 text-xs font-semibold dark:border-zinc-700 dark:bg-[#222228]",
+							className: "rounded-lg border border-zinc-200 bg-zinc-50 px-1.5 py-1 text-xs font-semibold dark:border-zinc-700 dark:bg-[#222228]",
 							children: [
 								/* @__PURE__ */ (0, import_jsx_runtime.jsx)("option", {
 									value: "720p",
@@ -22183,7 +23826,7 @@ var EditorWorkspace = ({ project, t, mediaMap, hapticsEnabled, customFonts, cust
 								...project,
 								fps: Number(e.target.value)
 							}),
-							className: "rounded-lg border border-zinc-200 bg-zinc-50 px-2 py-1 text-xs font-semibold dark:border-zinc-700 dark:bg-[#222228]",
+							className: "rounded-lg border border-zinc-200 bg-zinc-50 px-1.5 py-1 text-xs font-semibold dark:border-zinc-700 dark:bg-[#222228]",
 							children: [
 								/* @__PURE__ */ (0, import_jsx_runtime.jsx)("option", {
 									value: 24,
@@ -22204,7 +23847,7 @@ var EditorWorkspace = ({ project, t, mediaMap, hapticsEnabled, customFonts, cust
 							"aria-label": t.editor.undo,
 							disabled: past.length === 0,
 							onClick: handleUndo,
-							className: "flex h-9 w-9 items-center justify-center rounded-lg text-zinc-700 hover:bg-zinc-100 disabled:opacity-30 dark:text-zinc-200 dark:hover:bg-[#222228]",
+							className: "flex h-8 w-8 items-center justify-center rounded-lg text-zinc-700 hover:bg-zinc-100 disabled:opacity-30 dark:text-zinc-200 dark:hover:bg-[#222228]",
 							children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Undo2, { className: "h-4 w-4" })
 						}),
 						/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
@@ -22212,13 +23855,13 @@ var EditorWorkspace = ({ project, t, mediaMap, hapticsEnabled, customFonts, cust
 							"aria-label": t.editor.redo,
 							disabled: future.length === 0,
 							onClick: handleRedo,
-							className: "flex h-9 w-9 items-center justify-center rounded-lg text-zinc-700 hover:bg-zinc-100 disabled:opacity-30 dark:text-zinc-200 dark:hover:bg-[#222228]",
+							className: "flex h-8 w-8 items-center justify-center rounded-lg text-zinc-700 hover:bg-zinc-100 disabled:opacity-30 dark:text-zinc-200 dark:hover:bg-[#222228]",
 							children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Redo2, { className: "h-4 w-4" })
 						}),
 						/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
 							type: "button",
 							onClick: () => setShowExport(true),
-							className: "min-h-[36px] rounded-xl bg-cyan-600 px-3.5 py-1.5 text-xs font-bold text-white shadow-sm hover:bg-cyan-500 dark:bg-cyan-500 dark:text-zinc-950",
+							className: "min-h-[34px] rounded-xl bg-cyan-600 px-3 py-1 text-xs font-bold text-white shadow-sm hover:bg-cyan-500 dark:bg-cyan-500 dark:text-zinc-950",
 							children: t.editor.exportBtn
 						})
 					]
@@ -22233,20 +23876,27 @@ var EditorWorkspace = ({ project, t, mediaMap, hapticsEnabled, customFonts, cust
 				hapticsEnabled,
 				isFullscreen,
 				onSelectClip: setSelectedClipId,
-				onUpdateClipTransform: (clipId, patch) => {
-					const target = project.clips.find((c) => c.id === clipId);
+				onGestureStart: recordSnapshotForUndo,
+				onUpdateClipTransform: (clipId, patch, recordHist = false) => {
+					const target = projectRef.current.clips.find((c) => c.id === clipId);
 					if (!target) return;
 					handleUpdateClip(clipId, { transform: {
 						...target.transform,
 						...patch
-					} });
-				}
+					} }, recordHist);
+				},
+				onEditTextClip: (clipId) => {
+					setSelectedClipId(clipId);
+					setActiveSheet({ kind: "text" });
+				},
+				onDuplicateClip: handleDuplicateSelected,
+				onDeleteClip: handleDeleteSelected
 			}),
 			/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-				className: "flex h-11 shrink-0 items-center justify-between border-y border-zinc-200 bg-white px-3 dark:border-zinc-800 dark:bg-[#141418]",
+				className: "flex h-10 shrink-0 items-center justify-between border-y border-zinc-200 bg-white px-2.5 dark:border-zinc-800 dark:bg-[#141418]",
 				children: [
 					/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-						className: "flex items-center gap-2 font-mono text-xs tabular-nums",
+						className: "flex items-center gap-1.5 font-mono text-[11px] tabular-nums",
 						children: [
 							/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
 								className: "font-semibold text-cyan-600 dark:text-cyan-400",
@@ -22266,24 +23916,36 @@ var EditorWorkspace = ({ project, t, mediaMap, hapticsEnabled, customFonts, cust
 						type: "button",
 						"aria-label": isPlaying ? "Pause" : "Play",
 						onClick: () => setIsPlaying((p) => !p),
-						className: "flex h-9 w-11 items-center justify-center rounded-xl bg-zinc-900 text-white hover:bg-zinc-800 dark:bg-zinc-100 dark:text-zinc-950",
+						className: "flex h-8 w-10 items-center justify-center rounded-xl bg-zinc-900 text-white hover:bg-zinc-800 dark:bg-zinc-100 dark:text-zinc-950",
 						children: isPlaying ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Pause, { className: "h-4 w-4" }) : /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Play, { className: "h-4 w-4" })
 					}),
 					/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-						className: "flex items-center gap-1.5",
-						children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
-							type: "button",
-							disabled: !selectedClip || selectedClip.type === "audio",
-							onClick: handleToggleKeyframe,
-							className: `inline-flex min-h-[34px] items-center gap-1 rounded-lg border px-2.5 text-xs font-semibold disabled:opacity-35 ${hasKeyframeHere ? "border-amber-500 bg-amber-500/20 text-amber-600 dark:text-amber-300" : "border-zinc-200 dark:border-zinc-700"}`,
-							children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Diamond, { className: "h-3.5 w-3.5" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: hasKeyframeHere ? t.editor.keyframeRemove : t.editor.keyframeAdd })]
-						}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
-							type: "button",
-							"aria-label": t.editor.fullscreen,
-							onClick: () => setIsFullscreen((f) => !f),
-							className: "flex h-9 w-9 items-center justify-center rounded-lg text-zinc-600 hover:bg-zinc-100 dark:text-zinc-300 dark:hover:bg-[#222228]",
-							children: isFullscreen ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Minimize2, { className: "h-4 w-4" }) : /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Maximize2, { className: "h-4 w-4" })
-						})]
+						className: "flex items-center gap-1",
+						children: [
+							/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
+								type: "button",
+								onClick: () => setActiveSheet({ kind: "text" }),
+								className: "inline-flex min-h-[32px] items-center gap-1 rounded-lg bg-cyan-500/15 px-2.5 text-[11px] font-semibold text-cyan-700 hover:bg-cyan-500/25 dark:text-cyan-300",
+								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Plus, { className: "h-3.5 w-3.5" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "Text" })]
+							}),
+							/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
+								type: "button",
+								disabled: !selectedClip || selectedClip.type === "audio",
+								onClick: handleToggleKeyframe,
+								className: `inline-flex min-h-[32px] items-center gap-1 rounded-lg border px-2 text-[11px] font-semibold disabled:opacity-35 ${hasKeyframeHere ? "border-amber-500 bg-amber-500/20 text-amber-600 dark:text-amber-300" : "border-zinc-200 dark:border-zinc-700"}`,
+								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Diamond, { className: "h-3 w-3" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+									className: "hidden sm:inline",
+									children: hasKeyframeHere ? t.editor.keyframeRemove : t.editor.keyframeAdd
+								})]
+							}),
+							/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+								type: "button",
+								"aria-label": t.editor.fullscreen,
+								onClick: () => setIsFullscreen((f) => !f),
+								className: "flex h-8 w-8 items-center justify-center rounded-lg text-zinc-600 hover:bg-zinc-100 dark:text-zinc-300 dark:hover:bg-[#222228]",
+								children: isFullscreen ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Minimize2, { className: "h-4 w-4" }) : /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Maximize2, { className: "h-4 w-4" })
+							})
+						]
 					})
 				]
 			}),
@@ -22296,23 +23958,24 @@ var EditorWorkspace = ({ project, t, mediaMap, hapticsEnabled, customFonts, cust
 				hapticsEnabled,
 				onScrub: setPlayhead,
 				onSelectClip: setSelectedClipId,
-				onMoveClip: (clipId, start, trackId) => commitProject(moveClip(project, clipId, start, trackId), false),
-				onTrimClip: (clipId, start, dur) => commitProject(trimClipEdges(project, clipId, start, dur), false),
+				onGestureStart: recordSnapshotForUndo,
+				onMoveClip: (clipId, start, trackId) => commitProject(moveClip(projectRef.current, clipId, start, trackId), false),
+				onTrimClip: (clipId, start, dur) => commitProject(trimClipEdges(projectRef.current, clipId, start, dur), false),
 				onToggleTrackMute: (trackId) => commitProject({
-					...project,
-					tracks: project.tracks.map((tr) => tr.id === trackId ? {
+					...projectRef.current,
+					tracks: projectRef.current.tracks.map((tr) => tr.id === trackId ? {
 						...tr,
 						muted: !tr.muted
 					} : tr)
 				}),
 				onToggleTrackLock: (trackId) => commitProject({
-					...project,
-					tracks: project.tracks.map((tr) => tr.id === trackId ? {
+					...projectRef.current,
+					tracks: projectRef.current.tracks.map((tr) => tr.id === trackId ? {
 						...tr,
 						locked: !tr.locked
 					} : tr)
 				}),
-				onReorderTrack: (trackId, dir) => commitProject(reorderTrackOrder(project, trackId, dir))
+				onReorderTrack: (trackId, dir) => commitProject(reorderTrackOrder(projectRef.current, trackId, dir))
 			}),
 			activeSheet.kind === "text" && /* @__PURE__ */ (0, import_jsx_runtime.jsx)(TextStudioSheet, {
 				t,
@@ -22336,7 +23999,11 @@ var EditorWorkspace = ({ project, t, mediaMap, hapticsEnabled, customFonts, cust
 				clip: selectedClip,
 				playhead,
 				onClose: () => setActiveSheet({ kind: "none" }),
-				onUpdateClip: handleUpdateClip
+				onUpdateClip: (id, patch) => handleUpdateClip(id, patch, true),
+				onPreviewClip: () => {
+					setPlayhead(selectedClip.startTime);
+					setIsPlaying(true);
+				}
 			}),
 			activeSheet.kind === "textToAi" && /* @__PURE__ */ (0, import_jsx_runtime.jsx)(TextToAiSheet, {
 				t,
@@ -22355,23 +24022,47 @@ var EditorWorkspace = ({ project, t, mediaMap, hapticsEnabled, customFonts, cust
 				selectedClip,
 				playhead,
 				onClose: () => setActiveSheet({ kind: "none" }),
-				onUpdateClip: handleUpdateClip,
+				onUpdateClip: (id, patch) => handleUpdateClip(id, patch, true),
 				onUpdateProject: (patch) => commitProject({
-					...project,
+					...projectRef.current,
 					...patch
 				}),
 				onAddClips: handleAddClips,
 				onTriggerMediaImport: handleTriggerImport
 			}),
 			/* @__PURE__ */ (0, import_jsx_runtime.jsx)("footer", {
-				className: "shrink-0 border-t border-zinc-200 bg-white px-2 py-1.5 dark:border-zinc-800 dark:bg-[#141418]",
+				className: "shrink-0 border-t border-zinc-200 bg-white px-2 py-1 dark:border-zinc-800 dark:bg-[#141418]",
 				children: selectedClip ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
 					className: "flex items-center gap-1 overflow-x-auto no-scrollbar",
 					children: [
+						/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
+							type: "button",
+							"aria-label": "Back to project tools",
+							onClick: () => {
+								setSelectedClipId(null);
+								setActiveSheet({ kind: "none" });
+							},
+							className: "flex min-h-[46px] min-w-[44px] shrink-0 flex-col items-center justify-center gap-0.5 rounded-xl border border-zinc-200 bg-zinc-50 px-2 text-zinc-700 hover:bg-zinc-100 dark:border-zinc-700/80 dark:bg-[#222228] dark:text-zinc-200",
+							children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(ChevronLeft, { className: "h-4 w-4" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+								className: "text-[10px] font-medium leading-none",
+								children: "Tools"
+							})]
+						}),
 						/* @__PURE__ */ (0, import_jsx_runtime.jsx)(DockButton, {
 							icon: Scissors,
 							label: t.dock.split,
-							onClick: () => commitProject(splitClipAtTime(project, selectedClip.id, playhead))
+							onClick: handleSplitSelected
+						}),
+						/* @__PURE__ */ (0, import_jsx_runtime.jsx)(DockButton, {
+							icon: Type,
+							label: selectedClip.type === "text" ? "Edit Text" : `+ ${t.dock.text}`,
+							active: activeSheet.kind === "text",
+							onClick: () => setActiveSheet({ kind: "text" })
+						}),
+						/* @__PURE__ */ (0, import_jsx_runtime.jsx)(DockButton, {
+							icon: Copy,
+							label: "Duplicate",
+							onClick: () => handleDuplicateSelected()
 						}),
 						/* @__PURE__ */ (0, import_jsx_runtime.jsx)(DockButton, {
 							icon: Gauge,
@@ -22387,12 +24078,6 @@ var EditorWorkspace = ({ project, t, mediaMap, hapticsEnabled, customFonts, cust
 							label: t.dock.animation,
 							active: activeSheet.kind === "animation",
 							onClick: () => setActiveSheet({ kind: "animation" })
-						}),
-						selectedClip.type === "text" && /* @__PURE__ */ (0, import_jsx_runtime.jsx)(DockButton, {
-							icon: Type,
-							label: t.dock.text,
-							active: activeSheet.kind === "text",
-							onClick: () => setActiveSheet({ kind: "text" })
 						}),
 						/* @__PURE__ */ (0, import_jsx_runtime.jsx)(DockButton, {
 							icon: WandSparkles,
@@ -22461,11 +24146,7 @@ var EditorWorkspace = ({ project, t, mediaMap, hapticsEnabled, customFonts, cust
 							icon: Trash2,
 							label: t.dock.delete,
 							danger: true,
-							onClick: () => {
-								commitProject(deleteClip(project, selectedClip.id));
-								setSelectedClipId(null);
-								setActiveSheet({ kind: "none" });
-							}
+							onClick: () => handleDeleteSelected()
 						})
 					]
 				}) : /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
@@ -22475,15 +24156,6 @@ var EditorWorkspace = ({ project, t, mediaMap, hapticsEnabled, customFonts, cust
 							icon: Upload,
 							label: t.dock.edit,
 							onClick: () => handleTriggerImport("video")
-						}),
-						/* @__PURE__ */ (0, import_jsx_runtime.jsx)(DockButton, {
-							icon: Music,
-							label: t.dock.audio,
-							active: activeSheet.kind === "inspector" && activeSheet.panel === "audio",
-							onClick: () => setActiveSheet({
-								kind: "inspector",
-								panel: "audio"
-							})
 						}),
 						/* @__PURE__ */ (0, import_jsx_runtime.jsx)(DockButton, {
 							icon: Type,
@@ -22496,6 +24168,15 @@ var EditorWorkspace = ({ project, t, mediaMap, hapticsEnabled, customFonts, cust
 							label: t.dock.textToAi,
 							active: activeSheet.kind === "textToAi",
 							onClick: () => setActiveSheet({ kind: "textToAi" })
+						}),
+						/* @__PURE__ */ (0, import_jsx_runtime.jsx)(DockButton, {
+							icon: Music,
+							label: t.dock.audio,
+							active: activeSheet.kind === "inspector" && activeSheet.panel === "audio",
+							onClick: () => setActiveSheet({
+								kind: "inspector",
+								panel: "audio"
+							})
 						}),
 						/* @__PURE__ */ (0, import_jsx_runtime.jsx)(DockButton, {
 							icon: Sticker,
@@ -22567,6 +24248,7 @@ var EditorWorkspace = ({ project, t, mediaMap, hapticsEnabled, customFonts, cust
 			showExport && /* @__PURE__ */ (0, import_jsx_runtime.jsx)(ExportModal, {
 				project,
 				mediaMap,
+				adSettings,
 				t,
 				onClose: () => setShowExport(false)
 			})
@@ -22576,7 +24258,7 @@ var EditorWorkspace = ({ project, t, mediaMap, hapticsEnabled, customFonts, cust
 var DockButton = ({ icon: Icon, label, active, danger, onClick }) => /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
 	type: "button",
 	onClick,
-	className: `flex min-h-[48px] min-w-[60px] shrink-0 flex-col items-center justify-center gap-1 rounded-xl px-2 py-1 transition-colors ${active ? "bg-cyan-500/15 text-cyan-600 dark:bg-[#222228] dark:text-cyan-400" : danger ? "text-rose-600 hover:bg-rose-50 dark:text-rose-400 dark:hover:bg-rose-950/30" : "text-zinc-700 hover:bg-zinc-100 dark:text-zinc-300 dark:hover:bg-[#222228]"}`,
+	className: `flex min-h-[46px] min-w-[58px] shrink-0 flex-col items-center justify-center gap-0.5 rounded-xl px-2 py-1 transition-colors ${active ? "bg-cyan-500/15 text-cyan-600 dark:bg-[#222228] dark:text-cyan-400" : danger ? "text-rose-600 hover:bg-rose-50 dark:text-rose-400 dark:hover:bg-rose-950/30" : "text-zinc-700 hover:bg-zinc-100 dark:text-zinc-300 dark:hover:bg-[#222228]"}`,
 	children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Icon, { className: "h-4 w-4" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
 		className: "whitespace-nowrap text-[10px] font-semibold",
 		children: label
@@ -22672,6 +24354,7 @@ function App() {
 		t,
 		mediaMap,
 		hapticsEnabled: settings.hapticsEnabled,
+		adSettings: settings.adSettings,
 		customFonts,
 		customPresets,
 		onSaveProject: (updated) => updateProjectsList((prev) => prev.map((p) => p.id === updated.id ? updated : p)),
@@ -22721,6 +24404,7 @@ function App() {
 				t,
 				defaultResolution: settings.defaultResolution,
 				defaultFps: settings.defaultFps,
+				adSettings: settings.adSettings,
 				onOpenProject: (id) => setActiveProjectId(id),
 				onCreateProject: handleCreateProject,
 				onDuplicateProject: handleDuplicateProject,

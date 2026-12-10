@@ -1,8 +1,9 @@
-import React from 'react';
-import { Globe, Moon, ShieldCheck, Smartphone, Sun, Info } from 'lucide-react';
+import React, { useState } from 'react';
+import { CheckCircle2, Globe, Info, Megaphone, Moon, ShieldCheck, Smartphone, Sun } from 'lucide-react';
 import type { AppLanguage, AppSettings, AppTheme } from '../models/types';
 import type { TranslationDict } from '../i18n/translations';
 import { PWAInstallButton } from './PWAInstallButton';
+import { isValidAdSensePublisherId } from './AdSlot';
 
 interface SettingsViewProps {
   settings: AppSettings;
@@ -11,8 +12,22 @@ interface SettingsViewProps {
 }
 
 export const SettingsView: React.FC<SettingsViewProps> = ({ settings, t, onUpdateSettings }) => {
+  const [adSavedToast, setAdSavedToast] = useState(false);
+
   const setTheme = (theme: AppTheme) => onUpdateSettings({ theme });
   const setLanguage = (language: AppLanguage) => onUpdateSettings({ language });
+
+  const ad = settings.adSettings;
+  const pubValid = isValidAdSensePublisherId(ad.adsensePublisherId);
+
+  const updateAd = (patch: Partial<AppSettings['adSettings']>) => {
+    onUpdateSettings({
+      adSettings: {
+        ...ad,
+        ...patch,
+      },
+    });
+  };
 
   return (
     <div className="mx-auto w-full max-w-3xl px-4 pb-28 pt-5 sm:px-6">
@@ -96,7 +111,118 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ settings, t, onUpdat
           </div>
         </section>
 
-        {/* Offline Engine & Preferences */}
+        {/* Google AdSense Monetization Connection */}
+        <section className="rounded-2xl border border-zinc-200 bg-white p-5 dark:border-zinc-800 dark:bg-[#141418]">
+          <div className="mb-3 flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <Megaphone className="h-4 w-4 text-amber-500" />
+              <h2 className="text-sm font-semibold text-zinc-950 dark:text-zinc-50">
+                {t.settings.adsSection}
+              </h2>
+            </div>
+            {pubValid && ad.adsEnabled && (
+              <span className="inline-flex items-center gap-1 rounded-lg bg-emerald-500/15 px-2 py-0.5 text-[11px] font-semibold text-emerald-700 dark:text-emerald-300">
+                <CheckCircle2 className="h-3 w-3" />
+                Connected
+              </span>
+            )}
+          </div>
+          <p className="mb-3 text-xs leading-relaxed text-zinc-600 dark:text-zinc-400">
+            {t.settings.adsDesc}
+          </p>
+
+          <div className="space-y-3 text-xs">
+            <label className="flex min-h-[40px] cursor-pointer items-center justify-between gap-3">
+              <span className="text-sm font-medium text-zinc-800 dark:text-zinc-200">
+                {t.settings.enableAds}
+              </span>
+              <input
+                type="checkbox"
+                checked={ad.adsEnabled}
+                onChange={(e) => updateAd({ adsEnabled: e.target.checked })}
+                className="h-5 w-5 accent-amber-500"
+              />
+            </label>
+
+            <div className="grid gap-3 sm:grid-cols-2">
+              <label className="block">
+                <span className="mb-1 block font-medium text-zinc-700 dark:text-zinc-300">
+                  {t.settings.publisherId}
+                </span>
+                <input
+                  type="text"
+                  value={ad.adsensePublisherId}
+                  onChange={(e) => updateAd({ adsensePublisherId: e.target.value })}
+                  placeholder="ca-pub-1234567890123456"
+                  className="w-full rounded-xl border border-zinc-300 bg-zinc-50 px-3 py-2 font-mono text-xs text-zinc-950 dark:border-zinc-700 dark:bg-[#09090B] dark:text-zinc-100"
+                />
+              </label>
+
+              <label className="block">
+                <span className="mb-1 block font-medium text-zinc-700 dark:text-zinc-300">
+                  {t.settings.bannerSlotId}
+                </span>
+                <input
+                  type="text"
+                  value={ad.adsenseBannerSlotId}
+                  onChange={(e) => updateAd({ adsenseBannerSlotId: e.target.value })}
+                  placeholder="1234567890"
+                  className="w-full rounded-xl border border-zinc-300 bg-zinc-50 px-3 py-2 font-mono text-xs text-zinc-950 dark:border-zinc-700 dark:bg-[#09090B] dark:text-zinc-100"
+                />
+              </label>
+
+              <label className="block">
+                <span className="mb-1 block font-medium text-zinc-700 dark:text-zinc-300">
+                  {t.settings.exportSlotId}
+                </span>
+                <input
+                  type="text"
+                  value={ad.adsenseExportSlotId}
+                  onChange={(e) => updateAd({ adsenseExportSlotId: e.target.value })}
+                  placeholder="0987654321"
+                  className="w-full rounded-xl border border-zinc-300 bg-zinc-50 px-3 py-2 font-mono text-xs text-zinc-950 dark:border-zinc-700 dark:bg-[#09090B] dark:text-zinc-100"
+                />
+              </label>
+
+              <label className="flex min-h-[40px] cursor-pointer items-center justify-between gap-2 self-end rounded-xl border border-zinc-200 px-3 py-2 dark:border-zinc-800">
+                <span className="font-medium text-zinc-800 dark:text-zinc-200">
+                  {t.settings.adsTestPreview}
+                </span>
+                <input
+                  type="checkbox"
+                  checked={ad.adsTestPreview}
+                  onChange={(e) => updateAd({ adsTestPreview: e.target.checked })}
+                  className="h-4 w-4 accent-amber-500"
+                />
+              </label>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+              <span className="text-[11px] text-zinc-500">
+                Ads load automatically only when online; video editing works offline anytime.
+              </span>
+              <button
+                type="button"
+                onClick={() => {
+                  updateAd({ adsEnabled: true });
+                  setAdSavedToast(true);
+                  setTimeout(() => setAdSavedToast(false), 2500);
+                }}
+                className="min-h-[38px] rounded-xl bg-amber-500 px-4 py-1.5 font-semibold text-zinc-950 hover:bg-amber-400"
+              >
+                {t.settings.saveAdsBtn}
+              </button>
+            </div>
+
+            {adSavedToast && (
+              <p className="font-medium text-emerald-600 dark:text-emerald-400">
+                Google AdSense settings saved!
+              </p>
+            )}
+          </div>
+        </section>
+
+        {/* Engine & Preferences */}
         <section className="rounded-2xl border border-zinc-200 bg-white p-5 dark:border-zinc-800 dark:bg-[#141418]">
           <div className="mb-3 flex items-center gap-2">
             <ShieldCheck className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />

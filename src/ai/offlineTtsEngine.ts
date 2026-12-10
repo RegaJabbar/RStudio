@@ -441,6 +441,7 @@ export function synthesizeSpeechPcmOffline(opts: TtsSynthesisOptions): Synthesiz
   let phase0 = 0;
   let phaseF1 = 0;
   let phaseF2 = 0;
+  let prevSample = 0;
 
   const syllableCount = Math.max(1, syllables);
   const samplesPerSyl = totalSamples / syllableCount;
@@ -450,13 +451,14 @@ export function synthesizeSpeechPcmOffline(opts: TtsSynthesisOptions): Synthesiz
     const sylIdx = Math.min(syllableCount - 1, Math.floor(i / samplesPerSyl));
     const sylLocal = (i % samplesPerSyl) / samplesPerSyl;
 
-    // Pause gaps between words
-    const wordGate = sylLocal > 0.84 ? Math.max(0, (1 - sylLocal) / 0.16) : 1;
-    const attack = sylLocal < 0.12 ? sylLocal / 0.12 : 1;
-    const env = attack * wordGate * 0.72;
+    // Smooth syllable envelope with breathing micro-pauses
+    const wordGate = sylLocal > 0.8 ? Math.max(0, (1 - sylLocal) / 0.2) : 1;
+    const attack = sylLocal < 0.16 ? sylLocal / 0.16 : 1;
+    const env = Math.sin(attack * (Math.PI / 2)) * wordGate * 0.56;
 
-    // Intonation contour
-    const contour = 1 + Math.sin(tNorm * Math.PI * 3.2 + sylIdx * 0.7) * emoPitchSpan - tNorm * 0.08;
+    // Natural pitch contour + subtle 4.5Hz human vibrato
+    const vibrato = 1 + 0.008 * Math.sin(2 * Math.PI * 4.5 * (i / sr));
+    const contour = (1 + Math.sin(tNorm * Math.PI * 2.8 + sylIdx * 0.65) * emoPitchSpan - tNorm * 0.08) * vibrato;
     const f0 = f0Base * contour;
 
     const charCode = opts.text.charCodeAt(sylIdx % Math.max(1, opts.text.length)) || 65;
@@ -468,24 +470,28 @@ export function synthesizeSpeechPcmOffline(opts: TtsSynthesisOptions): Synthesiz
     phaseF1 += (2 * Math.PI * f1) / sr;
     phaseF2 += (2 * Math.PI * f2) / sr;
 
-    // Glottal pulse + dual formant resonance
-    const glottal = Math.sin(phase0) + 0.45 * Math.sin(phase0 * 2) + 0.2 * Math.sin(phase0 * 3);
-    const formant1 = Math.sin(phaseF1) * 0.48;
-    const formant2 = Math.sin(phaseF2) * 0.22;
+    // Soft rounded glottal wave + damped formant resonances
+    const glottal = Math.sin(phase0) * 0.65 + 0.22 * Math.sin(phase0 * 2);
+    const formant1 = Math.sin(phaseF1) * 0.26;
+    const formant2 = Math.sin(phaseF2) * 0.1;
 
-    let sample = (glottal * 0.5 + formant1 + formant2) * env;
+    let sample = (glottal + formant1 + formant2) * env;
+
+    // Gentle 1-pole vocal warmth low-pass filter to remove metallic buzz
+    prevSample = prevSample * 0.58 + sample * 0.42;
+    sample = prevSample;
 
     if (opts.voiceChanger === 'robot') {
       sample = Math.sign(sample) * Math.min(0.6, Math.abs(sample)) * (0.7 + 0.3 * Math.sin(i * 0.09));
     } else if (opts.voiceChanger === 'radio' || opts.voiceChanger === 'megaphone') {
-      sample = Math.tanh(sample * 2.4) * 0.55;
+      sample = Math.tanh(sample * 2.1) * 0.52;
     } else if (opts.voiceChanger === 'echo') {
       const delayIdx = i - Math.floor(sr * 0.14);
-      if (delayIdx >= 0) sample += samples[delayIdx] * 0.38;
+      if (delayIdx >= 0) sample += samples[delayIdx] * 0.36;
     }
 
     if (opts.voiceEnhance) {
-      sample = Math.tanh(sample * 1.25) * 0.88;
+      sample = Math.tanh(sample * 1.15) * 0.86;
     }
 
     // Fades

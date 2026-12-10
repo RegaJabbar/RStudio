@@ -3,6 +3,8 @@ import {
   Activity,
   ArrowLeft,
   Blend,
+  ChevronLeft,
+  Copy,
   Crop,
   Diamond,
   Droplets,
@@ -32,6 +34,7 @@ import {
   Wand2,
 } from 'lucide-react';
 import type {
+  AdSenseSettings,
   Clip,
   CustomFontAsset,
   CustomTextPreset,
@@ -45,6 +48,7 @@ import {
   calculateProjectDuration,
   createDefaultClip,
   deleteClip,
+  duplicateClip,
   formatTimecode,
   moveClip,
   reorderTrackOrder,
@@ -67,6 +71,7 @@ interface EditorWorkspaceProps {
   t: TranslationDict;
   mediaMap: Map<string, MediaAsset>;
   hapticsEnabled: boolean;
+  adSettings: AdSenseSettings;
   customFonts: CustomFontAsset[];
   customPresets: CustomTextPreset[];
   onSaveProject: (project: Project) => void;
@@ -88,6 +93,7 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
   t,
   mediaMap,
   hapticsEnabled,
+  adSettings,
   customFonts,
   customPresets,
   onSaveProject,
@@ -104,10 +110,13 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
   const [selectedClipId, setSelectedClipId] = useState<string | null>(null);
   const [activeSheet, setActiveSheet] = useState<StudioSheet>({ kind: 'none' });
   const [showExport, setShowExport] = useState(false);
+  const [toastMsg, setToastMsg] = useState<string | null>(null);
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const importTargetRef = useRef<'video' | 'overlay' | 'audio'>('video');
-  const activeAudioNodesRef = useRef<HTMLAudioElement[]>([]);
+  const audioPoolRef = useRef<Map<string, HTMLAudioElement>>(new Map());
+  const projectRef = useRef(project);
+  projectRef.current = project;
 
   const totalDuration = useMemo(() => calculateProjectDuration(project.clips), [project.clips]);
   const selectedClip = useMemo(
@@ -115,10 +124,26 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
     [project.clips, selectedClipId]
   );
 
+  const showToast = (msg: string) => {
+    setToastMsg(msg);
+  };
+
+  useEffect(() => {
+    if (!toastMsg) return;
+    const timer = setTimeout(() => setToastMsg(null), 2600);
+    return () => clearTimeout(timer);
+  }, [toastMsg]);
+
+  // Capture a snapshot onto Undo stack (e.g. right when drag/slider begins)
+  const recordSnapshotForUndo = () => {
+    setPast((prev) => [...prev.slice(-29), projectRef.current]);
+    setFuture([]);
+  };
+
   // Immutable commit helper with Undo/Redo stack
   const commitProject = (next: Project, recordHistory = true) => {
     if (recordHistory) {
-      setPast((prev) => [...prev.slice(-29), project]);
+      setPast((prev) => [...prev.slice(-29), projectRef.current]);
       setFuture([]);
     }
     onSaveProject(next);
@@ -128,45 +153,29 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
     if (past.length === 0) return;
     const prev = past[past.length - 1];
     setPast((p) => p.slice(0, -1));
-    setFuture((f) => [project, ...f]);
+    setFuture((f) => [projectRef.current, ...f]);
     onSaveProject(prev);
+    showToast('Undid last change');
   };
 
   const handleRedo = () => {
     if (future.length === 0) return;
     const next = future[0];
     setFuture((f) => f.slice(1));
-    setPast((p) => [...p, project]);
+    setPast((p) => [...p, projectRef.current]);
     onSaveProject(next);
+    showToast('Redid change');
   };
 
-  // Playback loop
+  // Playback timer loop
   useEffect(() => {
-    if (!isPlaying) {
-      activeAudioNodesRef.current.forEach((a) => a.pause());
-      activeAudioNodesRef.current = [];
-      return;
-    }
-
-    // Trigger local audio playback for audio/TTS clips
-    project.clips.forEach((c) => {
-      if (c.type !== 'audio' || c.muted || !c.mediaId) return;
-      const asset = mediaMap.get(c.mediaId);
-      if (!asset?.objectUrl) return;
-      if (playhead >= c.startTime && playhead <= c.startTime + c.duration) {
-        const audio = new Audio(asset.objectUrl);
-        audio.volume = Math.min(1, c.volume);
-        audio.currentTime = Math.max(0, playhead - c.startTime + c.inPoint);
-        audio.play().catch(() => {});
-        activeAudioNodesRef.current.push(audio);
-      }
-    });
+    if (!isPlaying) return;
 
     let rafId = 0;
     let lastTs = performance.now();
 
     const tick = (now: number) => {
-      const dt = (now - lastTs) / 1000;
+      const dt = Math.min(0.1, (now - lastTs) / 1000);
       lastTs = now;
       setPlayhead((prev) => {
         const next = prev + dt;
@@ -180,18 +189,82 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
     };
 
     rafId = requestAnimationFrame(tick);
-    return () => {
-      cancelAnimationFrame(rafId);
-      activeAudioNodesRef.current.forEach((a) => a.pause());
-      activeAudioNodesRef.current = [];
-    };
+    return () => cancelAnimationFrame(rafId);
   }, [isPlaying, totalDuration]);
+
+  // Reactive Audio Playback Scheduler (starts/stops audio & voiceover clips whenever playhead crosses them)
+  useEffect(() => {
+    const pool = audioPoolRef.current;
+
+    if (!isPlaying) {
+      pool.forEach((audio) => {
+        if (!audio.paused) audio.pause();
+      });
+      return;
+    }
+
+    const activeIds = new Set<string>();
+    project.clips.forEach((clip) => {
+      if (clip.type !== 'audio' || clip.muted || !clip.mediaId) return;
+      const track = project.tracks.find((tr) => tr.id === clip.trackId);
+      if (track?.muted) return;
+      const asset = mediaMap.get(clip.mediaId);
+      if (!asset?.objectUrl) return;
+
+      const isActive = playhead >= clip.startTime && playhead < clip.startTime + clip.duration;
+      if (!isActive) return;
+
+      activeIds.add(clip.id);
+      let audio = pool.get(clip.id);
+      if (!audio || audio.src !== asset.objectUrl) {
+        audio = new Audio(asset.objectUrl);
+        pool.set(clip.id, audio);
+      }
+
+      const localTime = playhead - clip.startTime;
+      const targetTime = Math.max(0, clip.inPoint + localTime * clip.speed.rate);
+      if (Math.abs(audio.currentTime - targetTime) > 0.25) {
+        audio.currentTime = targetTime;
+      }
+
+      let vol = clip.volume;
+      if (clip.fadeIn > 0 && localTime < clip.fadeIn) {
+        vol *= localTime / clip.fadeIn;
+      }
+      if (clip.fadeOut > 0 && clip.duration - localTime < clip.fadeOut) {
+        vol *= Math.max(0, (clip.duration - localTime) / clip.fadeOut);
+      }
+      audio.volume = Math.max(0, Math.min(1, vol));
+      audio.playbackRate = Math.max(0.5, Math.min(2.5, clip.speed.rate || 1));
+
+      if (audio.paused) {
+        audio.play().catch(() => {});
+      }
+    });
+
+    pool.forEach((audio, clipId) => {
+      if (!activeIds.has(clipId) && !audio.paused) {
+        audio.pause();
+      }
+    });
+  }, [isPlaying, playhead, project.clips, project.tracks, mediaMap]);
+
+  // Clean up audio elements on unmount
+  useEffect(() => {
+    const pool = audioPoolRef.current;
+    return () => {
+      pool.forEach((a) => a.pause());
+      pool.clear();
+    };
+  }, []);
 
   const handleTriggerImport = (target: 'video' | 'overlay' | 'audio') => {
     importTargetRef.current = target;
     if (fileInputRef.current) {
       fileInputRef.current.accept =
-        target === 'audio' ? 'audio/*' : 'video/*,image/*';
+        target === 'audio'
+          ? 'audio/*,.mp3,.wav,.m4a,.aac,.ogg'
+          : 'video/*,image/*,.mp4,.mov,.webm,.mkv,.jpg,.jpeg,.png,.webp';
       fileInputRef.current.click();
     }
   };
@@ -226,7 +299,7 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
             ? 'track_overlay'
             : 'track_video';
 
-      const dur = Math.max(1.5, Math.min(20, asset.duration || 5));
+      const dur = Math.max(1.5, Math.min(30, asset.duration || 5));
       newClips.push(
         createDefaultClip({
           trackId,
@@ -243,38 +316,75 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
 
     onAddMediaAssets(importedAssets);
     commitProject({
-      ...project,
-      clips: [...project.clips, ...newClips],
+      ...projectRef.current,
+      clips: [...projectRef.current.clips, ...newClips],
       updatedAt: Date.now(),
     });
     if (newClips[0]) setSelectedClipId(newClips[0].id);
+    showToast(`Imported ${newClips.length} media item${newClips.length > 1 ? 's' : ''}`);
   };
 
-  const handleUpdateClip = (clipId: string, patch: Partial<Clip>) => {
+  const handleUpdateClip = (clipId: string, patch: Partial<Clip>, recordHistory = true) => {
     commitProject(
       {
-        ...project,
+        ...projectRef.current,
         updatedAt: Date.now(),
-        clips: project.clips.map((c) => (c.id === clipId ? { ...c, ...patch } : c)),
+        clips: projectRef.current.clips.map((c) => (c.id === clipId ? { ...c, ...patch } : c)),
       },
-      false
+      recordHistory
     );
   };
 
   const handleAddClips = (clips: Clip[]) => {
     commitProject({
-      ...project,
+      ...projectRef.current,
       updatedAt: Date.now(),
-      clips: [...project.clips, ...clips],
+      clips: [...projectRef.current.clips, ...clips],
     });
     if (clips[0]) setSelectedClipId(clips[0].id);
+  };
+
+  const handleSplitSelected = () => {
+    if (!selectedClip) return;
+    if (
+      playhead <= selectedClip.startTime + 0.2 ||
+      playhead >= selectedClip.startTime + selectedClip.duration - 0.2
+    ) {
+      showToast('Move playhead inside the clip to split it');
+      return;
+    }
+    const next = splitClipAtTime(projectRef.current, selectedClip.id, playhead);
+    commitProject(next);
+    showToast('Clip split');
+  };
+
+  const handleDuplicateSelected = (clipId?: string) => {
+    const id = clipId || selectedClip?.id;
+    if (!id) return;
+    const res = duplicateClip(projectRef.current, id);
+    if (res.newClipId) {
+      commitProject(res.project);
+      setSelectedClipId(res.newClipId);
+      showToast('Clip duplicated');
+    }
+  };
+
+  const handleDeleteSelected = (clipId?: string) => {
+    const id = clipId || selectedClip?.id;
+    if (!id) return;
+    commitProject(deleteClip(projectRef.current, id));
+    if (selectedClipId === id) {
+      setSelectedClipId(null);
+      setActiveSheet({ kind: 'none' });
+    }
+    showToast('Clip removed');
   };
 
   const handleToggleKeyframe = () => {
     if (!selectedClip) return;
     const localTime = Math.max(0, Math.min(selectedClip.duration, playhead - selectedClip.startTime));
     const next = toggleKeyframeAtTime(
-      project,
+      projectRef.current,
       selectedClip.id,
       localTime,
       'x',
@@ -291,7 +401,7 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
   }, [selectedClip, playhead]);
 
   return (
-    <div className="flex h-dvh w-full flex-col overflow-hidden bg-zinc-50 text-zinc-950 dark:bg-[#09090B] dark:text-zinc-100">
+    <div className="relative flex h-dvh w-full flex-col overflow-hidden bg-zinc-50 text-zinc-950 dark:bg-[#09090B] dark:text-zinc-100">
       <input
         ref={fileInputRef}
         type="file"
@@ -300,14 +410,24 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
         className="hidden"
       />
 
+      {/* Non-blocking Floating Status Toast */}
+      {toastMsg && (
+        <div
+          role="status"
+          className="pointer-events-none fixed left-1/2 top-14 z-50 -translate-x-1/2 rounded-xl border border-cyan-500/40 bg-zinc-950/90 px-3.5 py-1.5 text-xs font-semibold text-cyan-200 shadow-lg backdrop-blur-md"
+        >
+          {toastMsg}
+        </div>
+      )}
+
       {/* ZONE 1: TOP NAVIGATION BAR */}
-      <header className="flex h-13 shrink-0 items-center justify-between gap-2 border-b border-zinc-200 bg-white px-2.5 sm:px-3 dark:border-zinc-800 dark:bg-[#141418]">
-        <div className="flex min-w-0 items-center gap-2">
+      <header className="flex h-12 shrink-0 items-center justify-between gap-2 border-b border-zinc-200 bg-white px-2 sm:px-3 dark:border-zinc-800 dark:bg-[#141418]">
+        <div className="flex min-w-0 items-center gap-1.5">
           <button
             type="button"
             aria-label="Back to Projects"
             onClick={onExitToProjects}
-            className="flex min-h-[40px] min-w-[40px] shrink-0 items-center justify-center rounded-xl text-zinc-700 hover:bg-zinc-100 dark:text-zinc-200 dark:hover:bg-[#222228]"
+            className="flex min-h-[38px] min-w-[38px] shrink-0 items-center justify-center rounded-xl text-zinc-700 hover:bg-zinc-100 dark:text-zinc-200 dark:hover:bg-[#222228]"
           >
             <ArrowLeft className="h-5 w-5" />
           </button>
@@ -317,7 +437,7 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
           </div>
         </div>
 
-        {/* Resolution & FPS Dropdown */}
+        {/* Resolution, FPS, Undo/Redo, Export */}
         <div className="flex shrink-0 items-center gap-1 sm:gap-1.5">
           <select
             aria-label="Project Resolution"
@@ -325,7 +445,7 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
             onChange={(e) =>
               commitProject({ ...project, resolution: e.target.value as ResolutionPreset })
             }
-            className="rounded-lg border border-zinc-200 bg-zinc-50 px-2 py-1 text-xs font-semibold dark:border-zinc-700 dark:bg-[#222228]"
+            className="rounded-lg border border-zinc-200 bg-zinc-50 px-1.5 py-1 text-xs font-semibold dark:border-zinc-700 dark:bg-[#222228]"
           >
             <option value="720p">720p</option>
             <option value="1080p">1080p</option>
@@ -339,7 +459,7 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
             onChange={(e) =>
               commitProject({ ...project, fps: Number(e.target.value) as FpsOption })
             }
-            className="rounded-lg border border-zinc-200 bg-zinc-50 px-2 py-1 text-xs font-semibold dark:border-zinc-700 dark:bg-[#222228]"
+            className="rounded-lg border border-zinc-200 bg-zinc-50 px-1.5 py-1 text-xs font-semibold dark:border-zinc-700 dark:bg-[#222228]"
           >
             <option value={24}>24fps</option>
             <option value={30}>30fps</option>
@@ -351,7 +471,7 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
             aria-label={t.editor.undo}
             disabled={past.length === 0}
             onClick={handleUndo}
-            className="flex h-9 w-9 items-center justify-center rounded-lg text-zinc-700 hover:bg-zinc-100 disabled:opacity-30 dark:text-zinc-200 dark:hover:bg-[#222228]"
+            className="flex h-8 w-8 items-center justify-center rounded-lg text-zinc-700 hover:bg-zinc-100 disabled:opacity-30 dark:text-zinc-200 dark:hover:bg-[#222228]"
           >
             <Undo2 className="h-4 w-4" />
           </button>
@@ -361,7 +481,7 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
             aria-label={t.editor.redo}
             disabled={future.length === 0}
             onClick={handleRedo}
-            className="flex h-9 w-9 items-center justify-center rounded-lg text-zinc-700 hover:bg-zinc-100 disabled:opacity-30 dark:text-zinc-200 dark:hover:bg-[#222228]"
+            className="flex h-8 w-8 items-center justify-center rounded-lg text-zinc-700 hover:bg-zinc-100 disabled:opacity-30 dark:text-zinc-200 dark:hover:bg-[#222228]"
           >
             <Redo2 className="h-4 w-4" />
           </button>
@@ -369,7 +489,7 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
           <button
             type="button"
             onClick={() => setShowExport(true)}
-            className="min-h-[36px] rounded-xl bg-cyan-600 px-3.5 py-1.5 text-xs font-bold text-white shadow-sm hover:bg-cyan-500 dark:bg-cyan-500 dark:text-zinc-950"
+            className="min-h-[34px] rounded-xl bg-cyan-600 px-3 py-1 text-xs font-bold text-white shadow-sm hover:bg-cyan-500 dark:bg-cyan-500 dark:text-zinc-950"
           >
             {t.editor.exportBtn}
           </button>
@@ -386,16 +506,27 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
         hapticsEnabled={hapticsEnabled}
         isFullscreen={isFullscreen}
         onSelectClip={setSelectedClipId}
-        onUpdateClipTransform={(clipId, patch) => {
-          const target = project.clips.find((c) => c.id === clipId);
+        onGestureStart={recordSnapshotForUndo}
+        onUpdateClipTransform={(clipId, patch, recordHist = false) => {
+          const target = projectRef.current.clips.find((c) => c.id === clipId);
           if (!target) return;
-          handleUpdateClip(clipId, { transform: { ...target.transform, ...patch } });
+          handleUpdateClip(
+            clipId,
+            { transform: { ...target.transform, ...patch } },
+            recordHist
+          );
         }}
+        onEditTextClip={(clipId) => {
+          setSelectedClipId(clipId);
+          setActiveSheet({ kind: 'text' });
+        }}
+        onDuplicateClip={handleDuplicateSelected}
+        onDeleteClip={handleDeleteSelected}
       />
 
-      {/* ZONE 3: MIDDLE PLAYBACK & SCRUBBING BAR */}
-      <div className="flex h-11 shrink-0 items-center justify-between border-y border-zinc-200 bg-white px-3 dark:border-zinc-800 dark:bg-[#141418]">
-        <div className="flex items-center gap-2 font-mono text-xs tabular-nums">
+      {/* ZONE 3: MIDDLE PLAYBACK, QUICK +TEXT & SCRUBBING BAR */}
+      <div className="flex h-10 shrink-0 items-center justify-between border-y border-zinc-200 bg-white px-2.5 dark:border-zinc-800 dark:bg-[#141418]">
+        <div className="flex items-center gap-1.5 font-mono text-[11px] tabular-nums">
           <span className="font-semibold text-cyan-600 dark:text-cyan-400">
             {formatTimecode(playhead)}
           </span>
@@ -407,31 +538,42 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
           type="button"
           aria-label={isPlaying ? 'Pause' : 'Play'}
           onClick={() => setIsPlaying((p) => !p)}
-          className="flex h-9 w-11 items-center justify-center rounded-xl bg-zinc-900 text-white hover:bg-zinc-800 dark:bg-zinc-100 dark:text-zinc-950"
+          className="flex h-8 w-10 items-center justify-center rounded-xl bg-zinc-900 text-white hover:bg-zinc-800 dark:bg-zinc-100 dark:text-zinc-950"
         >
           {isPlaying ? <Pause className="h-4 w-4" /> : <Play className="h-4 w-4" />}
         </button>
 
-        <div className="flex items-center gap-1.5">
+        <div className="flex items-center gap-1">
+          <button
+            type="button"
+            onClick={() => setActiveSheet({ kind: 'text' })}
+            className="inline-flex min-h-[32px] items-center gap-1 rounded-lg bg-cyan-500/15 px-2.5 text-[11px] font-semibold text-cyan-700 hover:bg-cyan-500/25 dark:text-cyan-300"
+          >
+            <Plus className="h-3.5 w-3.5" />
+            <span>Text</span>
+          </button>
+
           <button
             type="button"
             disabled={!selectedClip || selectedClip.type === 'audio'}
             onClick={handleToggleKeyframe}
-            className={`inline-flex min-h-[34px] items-center gap-1 rounded-lg border px-2.5 text-xs font-semibold disabled:opacity-35 ${
+            className={`inline-flex min-h-[32px] items-center gap-1 rounded-lg border px-2 text-[11px] font-semibold disabled:opacity-35 ${
               hasKeyframeHere
                 ? 'border-amber-500 bg-amber-500/20 text-amber-600 dark:text-amber-300'
                 : 'border-zinc-200 dark:border-zinc-700'
             }`}
           >
-            <Diamond className="h-3.5 w-3.5" />
-            <span>{hasKeyframeHere ? t.editor.keyframeRemove : t.editor.keyframeAdd}</span>
+            <Diamond className="h-3 w-3" />
+            <span className="hidden sm:inline">
+              {hasKeyframeHere ? t.editor.keyframeRemove : t.editor.keyframeAdd}
+            </span>
           </button>
 
           <button
             type="button"
             aria-label={t.editor.fullscreen}
             onClick={() => setIsFullscreen((f) => !f)}
-            className="flex h-9 w-9 items-center justify-center rounded-lg text-zinc-600 hover:bg-zinc-100 dark:text-zinc-300 dark:hover:bg-[#222228]"
+            className="flex h-8 w-8 items-center justify-center rounded-lg text-zinc-600 hover:bg-zinc-100 dark:text-zinc-300 dark:hover:bg-[#222228]"
           >
             {isFullscreen ? <Minimize2 className="h-4 w-4" /> : <Maximize2 className="h-4 w-4" />}
           </button>
@@ -448,29 +590,32 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
         hapticsEnabled={hapticsEnabled}
         onScrub={setPlayhead}
         onSelectClip={setSelectedClipId}
+        onGestureStart={recordSnapshotForUndo}
         onMoveClip={(clipId, start, trackId) =>
-          commitProject(moveClip(project, clipId, start, trackId), false)
+          commitProject(moveClip(projectRef.current, clipId, start, trackId), false)
         }
         onTrimClip={(clipId, start, dur) =>
-          commitProject(trimClipEdges(project, clipId, start, dur), false)
+          commitProject(trimClipEdges(projectRef.current, clipId, start, dur), false)
         }
         onToggleTrackMute={(trackId) =>
           commitProject({
-            ...project,
-            tracks: project.tracks.map((tr) =>
+            ...projectRef.current,
+            tracks: projectRef.current.tracks.map((tr) =>
               tr.id === trackId ? { ...tr, muted: !tr.muted } : tr
             ),
           })
         }
         onToggleTrackLock={(trackId) =>
           commitProject({
-            ...project,
-            tracks: project.tracks.map((tr) =>
+            ...projectRef.current,
+            tracks: projectRef.current.tracks.map((tr) =>
               tr.id === trackId ? { ...tr, locked: !tr.locked } : tr
             ),
           })
         }
-        onReorderTrack={(trackId, dir) => commitProject(reorderTrackOrder(project, trackId, dir))}
+        onReorderTrack={(trackId, dir) =>
+          commitProject(reorderTrackOrder(projectRef.current, trackId, dir))
+        }
       />
 
       {/* CONTEXTUAL TOOL SHEETS */}
@@ -497,7 +642,11 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
           clip={selectedClip}
           playhead={playhead}
           onClose={() => setActiveSheet({ kind: 'none' })}
-          onUpdateClip={handleUpdateClip}
+          onUpdateClip={(id, patch) => handleUpdateClip(id, patch, true)}
+          onPreviewClip={() => {
+            setPlayhead(selectedClip.startTime);
+            setIsPlaying(true);
+          }}
         />
       )}
 
@@ -522,21 +671,44 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
           selectedClip={selectedClip}
           playhead={playhead}
           onClose={() => setActiveSheet({ kind: 'none' })}
-          onUpdateClip={handleUpdateClip}
-          onUpdateProject={(patch) => commitProject({ ...project, ...patch })}
+          onUpdateClip={(id, patch) => handleUpdateClip(id, patch, true)}
+          onUpdateProject={(patch) => commitProject({ ...projectRef.current, ...patch })}
           onAddClips={handleAddClips}
           onTriggerMediaImport={handleTriggerImport}
         />
       )}
 
       {/* ZONE 4B: CONTEXT-AWARE BOTTOM ACTION DOCK */}
-      <footer className="shrink-0 border-t border-zinc-200 bg-white px-2 py-1.5 dark:border-zinc-800 dark:bg-[#141418]">
+      <footer className="shrink-0 border-t border-zinc-200 bg-white px-2 py-1 dark:border-zinc-800 dark:bg-[#141418]">
         {selectedClip ? (
           <div className="flex items-center gap-1 overflow-x-auto no-scrollbar">
+            <button
+              type="button"
+              aria-label="Back to project tools"
+              onClick={() => {
+                setSelectedClipId(null);
+                setActiveSheet({ kind: 'none' });
+              }}
+              className="flex min-h-[46px] min-w-[44px] shrink-0 flex-col items-center justify-center gap-0.5 rounded-xl border border-zinc-200 bg-zinc-50 px-2 text-zinc-700 hover:bg-zinc-100 dark:border-zinc-700/80 dark:bg-[#222228] dark:text-zinc-200"
+            >
+              <ChevronLeft className="h-4 w-4" />
+              <span className="text-[10px] font-medium leading-none">Tools</span>
+            </button>
             <DockButton
               icon={Scissors}
               label={t.dock.split}
-              onClick={() => commitProject(splitClipAtTime(project, selectedClip.id, playhead))}
+              onClick={handleSplitSelected}
+            />
+            <DockButton
+              icon={Type}
+              label={selectedClip.type === 'text' ? 'Edit Text' : `+ ${t.dock.text}`}
+              active={activeSheet.kind === 'text'}
+              onClick={() => setActiveSheet({ kind: 'text' })}
+            />
+            <DockButton
+              icon={Copy}
+              label="Duplicate"
+              onClick={() => handleDuplicateSelected()}
             />
             <DockButton
               icon={Gauge}
@@ -550,14 +722,6 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
               active={activeSheet.kind === 'animation'}
               onClick={() => setActiveSheet({ kind: 'animation' })}
             />
-            {selectedClip.type === 'text' && (
-              <DockButton
-                icon={Type}
-                label={t.dock.text}
-                active={activeSheet.kind === 'text'}
-                onClick={() => setActiveSheet({ kind: 'text' })}
-              />
-            )}
             <DockButton
               icon={Wand2}
               label={t.dock.style}
@@ -604,11 +768,7 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
               icon={Trash2}
               label={t.dock.delete}
               danger
-              onClick={() => {
-                commitProject(deleteClip(project, selectedClip.id));
-                setSelectedClipId(null);
-                setActiveSheet({ kind: 'none' });
-              }}
+              onClick={() => handleDeleteSelected()}
             />
           </div>
         ) : (
@@ -617,12 +777,6 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
               icon={Upload}
               label={t.dock.edit}
               onClick={() => handleTriggerImport('video')}
-            />
-            <DockButton
-              icon={Music}
-              label={t.dock.audio}
-              active={activeSheet.kind === 'inspector' && activeSheet.panel === 'audio'}
-              onClick={() => setActiveSheet({ kind: 'inspector', panel: 'audio' })}
             />
             <DockButton
               icon={Type}
@@ -635,6 +789,12 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
               label={t.dock.textToAi}
               active={activeSheet.kind === 'textToAi'}
               onClick={() => setActiveSheet({ kind: 'textToAi' })}
+            />
+            <DockButton
+              icon={Music}
+              label={t.dock.audio}
+              active={activeSheet.kind === 'inspector' && activeSheet.panel === 'audio'}
+              onClick={() => setActiveSheet({ kind: 'inspector', panel: 'audio' })}
             />
             <DockButton
               icon={Sticker}
@@ -695,6 +855,7 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
         <ExportModal
           project={project}
           mediaMap={mediaMap}
+          adSettings={adSettings}
           t={t}
           onClose={() => setShowExport(false)}
         />
@@ -715,7 +876,7 @@ const DockButton: React.FC<DockButtonProps> = ({ icon: Icon, label, active, dang
   <button
     type="button"
     onClick={onClick}
-    className={`flex min-h-[48px] min-w-[60px] shrink-0 flex-col items-center justify-center gap-1 rounded-xl px-2 py-1 transition-colors ${
+    className={`flex min-h-[46px] min-w-[58px] shrink-0 flex-col items-center justify-center gap-0.5 rounded-xl px-2 py-1 transition-colors ${
       active
         ? 'bg-cyan-500/15 text-cyan-600 dark:bg-[#222228] dark:text-cyan-400'
         : danger

@@ -35,7 +35,11 @@
         </provider>
     </application>
 
-    <!-- Offline Local Media & Export Permissions (No Internet Permission Required) -->
+    <!-- Optional network permission only used when Google AdSense is enabled & online -->
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+
+    <!-- Offline Local Media & Export Permissions -->
     <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />
     <uses-permission android:name="android.permission.READ_MEDIA_VIDEO" />
     <uses-permission android:name="android.permission.READ_MEDIA_AUDIO" />
