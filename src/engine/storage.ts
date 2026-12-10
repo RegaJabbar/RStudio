@@ -21,14 +21,6 @@ export const DEFAULT_SETTINGS: AppSettings = {
   autoSaveDrafts: true,
   defaultResolution: '1080p',
   defaultFps: 30,
-  adSettings: {
-    adsEnabled: false,
-    adsensePublisherId: '',
-    adsenseBannerSlotId: '',
-    adsenseExportSlotId: '',
-    admobAppId: '',
-    adsTestPreview: false,
-  },
 };
 
 export function loadSettings(): AppSettings {
@@ -39,10 +31,6 @@ export function loadSettings(): AppSettings {
     return {
       ...DEFAULT_SETTINGS,
       ...parsed,
-      adSettings: {
-        ...DEFAULT_SETTINGS.adSettings,
-        ...(parsed.adSettings || {}),
-      },
     };
   } catch {
     return DEFAULT_SETTINGS;

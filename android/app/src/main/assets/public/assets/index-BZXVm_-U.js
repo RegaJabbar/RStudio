@@ -11677,15 +11677,7 @@ var TRANSLATIONS = {
 			versionLabel: "App Version",
 			versionValue: "0.1.0",
 			createdBy: "Created by Rega Jabbar",
-			freeForYou: "Free for you",
-			adsSection: "Monetization & Google AdSense",
-			adsDesc: "Connect your Google AdSense account to show ads when users are online and earn revenue from your app.",
-			enableAds: "Enable Google AdSense Ads",
-			publisherId: "AdSense Publisher ID (ca-pub-...)",
-			bannerSlotId: "Home Banner Ad Unit Slot ID",
-			exportSlotId: "Export Screen Ad Unit Slot ID",
-			adsTestPreview: "Preview Ad Layout Offline",
-			saveAdsBtn: "Save & Connect AdSense"
+			freeForYou: "Free for you"
 		},
 		editor: {
 			draftSaved: "Draft Saved",
@@ -11847,15 +11839,7 @@ var TRANSLATIONS = {
 			versionLabel: "وەشانی ئەپ",
 			versionValue: "0.1.0",
 			createdBy: "Created by Rega Jabbar",
-			freeForYou: "Free for you",
-			adsSection: "قازانج و Google AdSense",
-			adsDesc: "هەژماری Google AdSense ببەستەوە بۆ پیشاندانی ڕیکلام لە کاتی بوونی ئینتەرنێت و بەدەستهێنانی داهات.",
-			enableAds: "چالاککردنی ڕیکلامەکانی AdSense",
-			publisherId: "ناسنامەی بڵاوکەرەوە (ca-pub-...)",
-			bannerSlotId: "کۆدی شوێنی ڕیکلامی سەرەکی",
-			exportSlotId: "کۆدی شوێنی ڕیکلامی هەناردەکردن",
-			adsTestPreview: "پیشاندانی تاقیکاری ڕیکلام بە ئۆفلاین",
-			saveAdsBtn: "پاشەکەوت و بەستنەوەی AdSense"
+			freeForYou: "Free for you"
 		},
 		editor: {
 			draftSaved: "ڕەشنووس پاشەکەوت کرا",
@@ -12017,15 +12001,7 @@ var TRANSLATIONS = {
 			versionLabel: "إصدار التطبيق",
 			versionValue: "0.1.0",
 			createdBy: "Created by Rega Jabbar",
-			freeForYou: "Free for you",
-			adsSection: "تحقيق الدخل و Google AdSense",
-			adsDesc: "اربط حساب Google AdSense لعرض الإعلانات عند توفر الإنترنت وكسب الأرباح من التطبيق.",
-			enableAds: "تفعيل إعلانات Google AdSense",
-			publisherId: "معرّف الناشر (ca-pub-...)",
-			bannerSlotId: "معرّف وحدة إعلان الشاشة الرئيسية",
-			exportSlotId: "معرّف وحدة إعلان شاشة التصدير",
-			adsTestPreview: "معاينة أماكن الإعلانات أوفلاين",
-			saveAdsBtn: "حفظ وربط AdSense"
+			freeForYou: "Free for you"
 		},
 		editor: {
 			draftSaved: "تم حفظ المسودة",
@@ -13022,15 +12998,7 @@ var DEFAULT_SETTINGS = {
 	hapticsEnabled: true,
 	autoSaveDrafts: true,
 	defaultResolution: "1080p",
-	defaultFps: 30,
-	adSettings: {
-		adsEnabled: false,
-		adsensePublisherId: "",
-		adsenseBannerSlotId: "",
-		adsenseExportSlotId: "",
-		admobAppId: "",
-		adsTestPreview: false
-	}
+	defaultFps: 30
 };
 function loadSettings() {
 	try {
@@ -13039,11 +13007,7 @@ function loadSettings() {
 		const parsed = JSON.parse(raw);
 		return {
 			...DEFAULT_SETTINGS,
-			...parsed,
-			adSettings: {
-				...DEFAULT_SETTINGS.adSettings,
-				...parsed.adSettings || {}
-			}
+			...parsed
 		};
 	} catch {
 		return DEFAULT_SETTINGS;
@@ -13984,26 +13948,6 @@ var Maximize2 = createLucideIcon("maximize-2", [
 * This source code is licensed under the ISC license.
 * See the LICENSE file in the root directory of this source tree.
 */
-var Megaphone = createLucideIcon("megaphone", [
-	["path", {
-		d: "M11 6a13 13 0 0 0 8.4-2.8A1 1 0 0 1 21 4v12a1 1 0 0 1-1.6.8A13 13 0 0 0 11 14H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2z",
-		key: "q8bfy3"
-	}],
-	["path", {
-		d: "M6 14a12 12 0 0 0 2.4 7.2 2 2 0 0 0 3.2-2.4A8 8 0 0 1 10 14",
-		key: "1853fq"
-	}],
-	["path", {
-		d: "M8 6v8",
-		key: "15ugcq"
-	}]
-]);
-/**
-* @license lucide-react v0.546.0 - ISC
-*
-* This source code is licensed under the ISC license.
-* See the LICENSE file in the root directory of this source tree.
-*/
 var Mic = createLucideIcon("mic", [
 	["path", {
 		d: "M12 19v3",
@@ -14860,87 +14804,11 @@ var require_react_jsx_runtime_production = /* @__PURE__ */ __commonJSMin(((expor
 	exports.jsx = jsxProd;
 	exports.jsxs = jsxProd;
 }));
-// src/ui/AdSlot.tsx
+// src/ui/ProjectsHub.tsx
 var import_jsx_runtime = (/* @__PURE__ */ __commonJSMin(((exports, module) => {
 	module.exports = require_react_jsx_runtime_production();
 })))();
-function isValidAdSensePublisherId(pubId) {
-	return /^(ca-)?pub-\d{10,20}$/.test(pubId.trim());
-}
-var AdSlot = ({ adSettings, slotType, className = "" }) => {
-	const pushedRef = (0, import_react.useRef)(false);
-	const pubId = adSettings.adsensePublisherId.trim();
-	const normalizedPubId = pubId.startsWith("ca-") ? pubId : pubId ? `ca-${pubId}` : "";
-	const slotId = slotType === "export" ? adSettings.adsenseExportSlotId.trim() || adSettings.adsenseBannerSlotId.trim() : adSettings.adsenseBannerSlotId.trim();
-	const hasValidPub = isValidAdSensePublisherId(pubId);
-	const isOnline = typeof navigator !== "undefined" ? navigator.onLine : false;
-	const shouldServeLive = Boolean(adSettings.adsEnabled && hasValidPub && isOnline);
-	(0, import_react.useEffect)(() => {
-		if (!shouldServeLive || typeof document === "undefined") return;
-		const scriptId = "rstudio-adsense-script";
-		if (!document.getElementById(scriptId)) {
-			const s = document.createElement("script");
-			s.id = scriptId;
-			s.async = true;
-			s.crossOrigin = "anonymous";
-			s.src = `https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=${encodeURIComponent(normalizedPubId)}`;
-			document.head.appendChild(s);
-		}
-		if (!pushedRef.current) {
-			pushedRef.current = true;
-			try {
-				(window.adsbygoogle = window.adsbygoogle || []).push({});
-			} catch {}
-		}
-	}, [
-		shouldServeLive,
-		normalizedPubId,
-		slotId
-	]);
-	if (!adSettings.adsEnabled && !adSettings.adsTestPreview) return null;
-	if (adSettings.adsTestPreview) return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-		"data-testid": `ad-slot-preview-${slotType}`,
-		className: `flex items-center justify-between gap-3 rounded-xl border border-dashed border-amber-500/50 bg-amber-500/10 px-3.5 py-2.5 text-xs text-amber-800 dark:text-amber-200 ${className}`,
-		children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-			className: "flex items-center gap-2 min-w-0",
-			children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Megaphone, { className: "h-4 w-4 shrink-0 text-amber-500" }), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-				className: "min-w-0",
-				children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("p", {
-					className: "truncate font-semibold",
-					children: [
-						"Google AdSense ",
-						slotType === "export" ? "Export Card" : "Banner",
-						" Placement Preview"
-					]
-				}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("p", {
-					className: "truncate text-[10px] opacity-80",
-					children: [hasValidPub ? `Publisher: ${normalizedPubId}` : "Connect your ca-pub- Publisher ID in Settings", slotId ? ` · Slot: ${slotId}` : ""]
-				})]
-			})]
-		}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-			className: "shrink-0 rounded-md bg-amber-500/20 px-2 py-0.5 font-mono text-[10px] font-bold",
-			children: "AD TEST"
-		})]
-	});
-	if (!shouldServeLive) return null;
-	return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-		"data-testid": `ad-slot-live-${slotType}`,
-		className: `overflow-hidden rounded-xl border border-zinc-200/80 bg-white/80 p-1.5 text-center dark:border-zinc-800 dark:bg-[#141418] ${className}`,
-		children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
-			className: "mb-1 text-[9px] font-medium uppercase tracking-wider text-zinc-400",
-			children: "Sponsored"
-		}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("ins", {
-			className: "adsbygoogle block min-h-[60px] w-full",
-			style: { display: "block" },
-			"data-ad-client": normalizedPubId,
-			"data-ad-slot": slotId || "auto",
-			"data-ad-format": "auto",
-			"data-full-width-responsive": "true"
-		})]
-	});
-};
-// src/ui/ProjectsHub.tsx
-var ProjectsHub = ({ projects, t, defaultResolution, defaultFps, adSettings, onOpenProject, onCreateProject, onDuplicateProject, onDeleteProject, onRenameProject }) => {
+var ProjectsHub = ({ projects, t, defaultResolution, defaultFps, onOpenProject, onCreateProject, onDuplicateProject, onDeleteProject, onRenameProject }) => {
 	const [showCreate, setShowCreate] = (0, import_react.useState)(false);
 	const [title, setTitle] = (0, import_react.useState)("");
 	const [ratio, setRatio] = (0, import_react.useState)("9:16");
@@ -15087,11 +14955,6 @@ var ProjectsHub = ({ projects, t, defaultResolution, defaultFps, adSettings, onO
 						})
 					]
 				})]
-			}),
-			/* @__PURE__ */ (0, import_jsx_runtime.jsx)(AdSlot, {
-				adSettings,
-				slotType: "banner",
-				className: "mb-5"
 			}),
 			projects.length === 0 ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
 				className: "rounded-2xl border border-dashed border-zinc-300 bg-white/70 p-12 text-center dark:border-zinc-800 dark:bg-[#141418]",
@@ -15309,17 +15172,8 @@ var PWAInstallButton = () => {
 };
 // src/ui/SettingsView.tsx
 var SettingsView = ({ settings, t, onUpdateSettings }) => {
-	const [adSavedToast, setAdSavedToast] = (0, import_react.useState)(false);
 	const setTheme = (theme) => onUpdateSettings({ theme });
 	const setLanguage = (language) => onUpdateSettings({ language });
-	const ad = settings.adSettings;
-	const pubValid = isValidAdSensePublisherId(ad.adsensePublisherId);
-	const updateAd = (patch) => {
-		onUpdateSettings({ adSettings: {
-			...ad,
-			...patch
-		} });
-	};
 	return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
 		className: "mx-auto w-full max-w-3xl px-4 pb-28 pt-5 sm:px-6",
 		children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
@@ -15402,121 +15256,6 @@ var SettingsView = ({ settings, t, onUpdateSettings }) => {
 									children: item.label
 								})
 							}, item.code))
-						})
-					]
-				}),
-				/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("section", {
-					className: "rounded-2xl border border-zinc-200 bg-white p-5 dark:border-zinc-800 dark:bg-[#141418]",
-					children: [
-						/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-							className: "mb-3 flex items-center justify-between gap-2",
-							children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-								className: "flex items-center gap-2",
-								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Megaphone, { className: "h-4 w-4 text-amber-500" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("h2", {
-									className: "text-sm font-semibold text-zinc-950 dark:text-zinc-50",
-									children: t.settings.adsSection
-								})]
-							}), pubValid && ad.adsEnabled && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
-								className: "inline-flex items-center gap-1 rounded-lg bg-emerald-500/15 px-2 py-0.5 text-[11px] font-semibold text-emerald-700 dark:text-emerald-300",
-								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(CircleCheck, { className: "h-3 w-3" }), "Connected"]
-							})]
-						}),
-						/* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
-							className: "mb-3 text-xs leading-relaxed text-zinc-600 dark:text-zinc-400",
-							children: t.settings.adsDesc
-						}),
-						/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-							className: "space-y-3 text-xs",
-							children: [
-								/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("label", {
-									className: "flex min-h-[40px] cursor-pointer items-center justify-between gap-3",
-									children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-										className: "text-sm font-medium text-zinc-800 dark:text-zinc-200",
-										children: t.settings.enableAds
-									}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("input", {
-										type: "checkbox",
-										checked: ad.adsEnabled,
-										onChange: (e) => updateAd({ adsEnabled: e.target.checked }),
-										className: "h-5 w-5 accent-amber-500"
-									})]
-								}),
-								/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-									className: "grid gap-3 sm:grid-cols-2",
-									children: [
-										/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("label", {
-											className: "block",
-											children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-												className: "mb-1 block font-medium text-zinc-700 dark:text-zinc-300",
-												children: t.settings.publisherId
-											}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("input", {
-												type: "text",
-												value: ad.adsensePublisherId,
-												onChange: (e) => updateAd({ adsensePublisherId: e.target.value }),
-												placeholder: "ca-pub-1234567890123456",
-												className: "w-full rounded-xl border border-zinc-300 bg-zinc-50 px-3 py-2 font-mono text-xs text-zinc-950 dark:border-zinc-700 dark:bg-[#09090B] dark:text-zinc-100"
-											})]
-										}),
-										/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("label", {
-											className: "block",
-											children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-												className: "mb-1 block font-medium text-zinc-700 dark:text-zinc-300",
-												children: t.settings.bannerSlotId
-											}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("input", {
-												type: "text",
-												value: ad.adsenseBannerSlotId,
-												onChange: (e) => updateAd({ adsenseBannerSlotId: e.target.value }),
-												placeholder: "1234567890",
-												className: "w-full rounded-xl border border-zinc-300 bg-zinc-50 px-3 py-2 font-mono text-xs text-zinc-950 dark:border-zinc-700 dark:bg-[#09090B] dark:text-zinc-100"
-											})]
-										}),
-										/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("label", {
-											className: "block",
-											children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-												className: "mb-1 block font-medium text-zinc-700 dark:text-zinc-300",
-												children: t.settings.exportSlotId
-											}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("input", {
-												type: "text",
-												value: ad.adsenseExportSlotId,
-												onChange: (e) => updateAd({ adsenseExportSlotId: e.target.value }),
-												placeholder: "0987654321",
-												className: "w-full rounded-xl border border-zinc-300 bg-zinc-50 px-3 py-2 font-mono text-xs text-zinc-950 dark:border-zinc-700 dark:bg-[#09090B] dark:text-zinc-100"
-											})]
-										}),
-										/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("label", {
-											className: "flex min-h-[40px] cursor-pointer items-center justify-between gap-2 self-end rounded-xl border border-zinc-200 px-3 py-2 dark:border-zinc-800",
-											children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-												className: "font-medium text-zinc-800 dark:text-zinc-200",
-												children: t.settings.adsTestPreview
-											}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("input", {
-												type: "checkbox",
-												checked: ad.adsTestPreview,
-												onChange: (e) => updateAd({ adsTestPreview: e.target.checked }),
-												className: "h-4 w-4 accent-amber-500"
-											})]
-										})
-									]
-								}),
-								/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-									className: "flex flex-wrap items-center justify-between gap-2 pt-1",
-									children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-										className: "text-[11px] text-zinc-500",
-										children: "Ads load automatically only when online; video editing works offline anytime."
-									}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
-										type: "button",
-										onClick: () => {
-											updateAd({ adsEnabled: true });
-											setAdSavedToast(true);
-											setTimeout(() => setAdSavedToast(false), 2500);
-										},
-										className: "min-h-[38px] rounded-xl bg-amber-500 px-4 py-1.5 font-semibold text-zinc-950 hover:bg-amber-400",
-										children: t.settings.saveAdsBtn
-									})]
-								}),
-								adSavedToast && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
-									className: "font-medium text-emerald-600 dark:text-emerald-400",
-									children: "Google AdSense settings saved!"
-								})
-							]
 						})
 					]
 				}),
@@ -23199,7 +22938,7 @@ var ClipInspectorSheets = ({ panel, project, mediaMap, selectedClip, playhead, o
 	});
 };
 // src/ui/ExportModal.tsx
-var ExportModal = ({ project, mediaMap, adSettings, t, onClose }) => {
+var ExportModal = ({ project, mediaMap, t, onClose }) => {
 	const [resolution, setResolution] = (0, import_react.useState)(project.resolution);
 	const [fps, setFps] = (0, import_react.useState)(project.fps);
 	const [audioOnly, setAudioOnly] = (0, import_react.useState)(false);
@@ -23522,10 +23261,6 @@ var ExportModal = ({ project, mediaMap, adSettings, t, onClose }) => {
 						onClick: handleStartExport,
 						className: "flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl bg-cyan-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-cyan-500 disabled:opacity-50 dark:bg-cyan-500 dark:text-zinc-950",
 						children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: isExporting ? `${progress}%` : t.exportModal.startExport })
-					}),
-					/* @__PURE__ */ (0, import_jsx_runtime.jsx)(AdSlot, {
-						adSettings,
-						slotType: "export"
 					})
 				]
 			})]
@@ -23533,7 +23268,7 @@ var ExportModal = ({ project, mediaMap, adSettings, t, onClose }) => {
 	});
 };
 // src/ui/EditorWorkspace.tsx
-var EditorWorkspace = ({ project, t, mediaMap, hapticsEnabled, adSettings, customFonts, customPresets, onSaveProject, onExitToProjects, onAddMediaAssets, onAddCustomFont, onSaveTextPreset }) => {
+var EditorWorkspace = ({ project, t, mediaMap, hapticsEnabled, customFonts, customPresets, onSaveProject, onExitToProjects, onAddMediaAssets, onAddCustomFont, onSaveTextPreset }) => {
 	const [past, setPast] = (0, import_react.useState)([]);
 	const [future, setFuture] = (0, import_react.useState)([]);
 	const [playhead, setPlayhead] = (0, import_react.useState)(0);
@@ -24248,7 +23983,6 @@ var EditorWorkspace = ({ project, t, mediaMap, hapticsEnabled, adSettings, custo
 			showExport && /* @__PURE__ */ (0, import_jsx_runtime.jsx)(ExportModal, {
 				project,
 				mediaMap,
-				adSettings,
 				t,
 				onClose: () => setShowExport(false)
 			})
@@ -24354,7 +24088,6 @@ function App() {
 		t,
 		mediaMap,
 		hapticsEnabled: settings.hapticsEnabled,
-		adSettings: settings.adSettings,
 		customFonts,
 		customPresets,
 		onSaveProject: (updated) => updateProjectsList((prev) => prev.map((p) => p.id === updated.id ? updated : p)),
@@ -24404,7 +24137,6 @@ function App() {
 				t,
 				defaultResolution: settings.defaultResolution,
 				defaultFps: settings.defaultFps,
-				adSettings: settings.adSettings,
 				onOpenProject: (id) => setActiveProjectId(id),
 				onCreateProject: handleCreateProject,
 				onDuplicateProject: handleDuplicateProject,

@@ -1,17 +1,15 @@
 import React, { useState } from 'react';
 import { CheckCircle2, Download, Film, Share2, X } from 'lucide-react';
-import type { AdSenseSettings, FpsOption, MediaAsset, Project, ResolutionPreset } from '../models/types';
+import type { FpsOption, MediaAsset, Project, ResolutionPreset } from '../models/types';
 import type { TranslationDict } from '../i18n/translations';
 import { getCanvasDimensions, renderProjectFrame } from '../engine/canvasCompositor';
 import { calculateProjectDuration } from '../engine/timelineEngine';
 import { encodeWavBlob, synthesizeSpeechPcmOffline, AI_VOICE_LIBRARY } from '../ai/offlineTtsEngine';
 import { saveExportBlobToDevice, shareExportBlobNative } from '../ai/nativeBridge';
-import { AdSlot } from './AdSlot';
 
 interface ExportModalProps {
   project: Project;
   mediaMap: Map<string, MediaAsset>;
-  adSettings: AdSenseSettings;
   t: TranslationDict;
   onClose: () => void;
 }
@@ -19,7 +17,6 @@ interface ExportModalProps {
 export const ExportModal: React.FC<ExportModalProps> = ({
   project,
   mediaMap,
-  adSettings,
   t,
   onClose,
 }) => {
@@ -401,9 +398,6 @@ export const ExportModal: React.FC<ExportModalProps> = ({
               <span>{isExporting ? `${progress}%` : t.exportModal.startExport}</span>
             </button>
           )}
-
-          {/* Optional Monetization Ad Slot inside Export Sheet */}
-          <AdSlot adSettings={adSettings} slotType="export" />
         </div>
       </div>
     </div>

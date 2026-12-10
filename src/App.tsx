@@ -141,7 +141,6 @@ export default function App() {
         t={t}
         mediaMap={mediaMap}
         hapticsEnabled={settings.hapticsEnabled}
-        adSettings={settings.adSettings}
         customFonts={customFonts}
         customPresets={customPresets}
         onSaveProject={(updated) =>
@@ -197,7 +196,6 @@ export default function App() {
             t={t}
             defaultResolution={settings.defaultResolution}
             defaultFps={settings.defaultFps}
-            adSettings={settings.adSettings}
             onOpenProject={(id) => setActiveProjectId(id)}
             onCreateProject={handleCreateProject}
             onDuplicateProject={handleDuplicateProject}

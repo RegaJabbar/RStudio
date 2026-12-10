@@ -34,7 +34,6 @@ import {
   Wand2,
 } from 'lucide-react';
 import type {
-  AdSenseSettings,
   Clip,
   CustomFontAsset,
   CustomTextPreset,
@@ -71,7 +70,6 @@ interface EditorWorkspaceProps {
   t: TranslationDict;
   mediaMap: Map<string, MediaAsset>;
   hapticsEnabled: boolean;
-  adSettings: AdSenseSettings;
   customFonts: CustomFontAsset[];
   customPresets: CustomTextPreset[];
   onSaveProject: (project: Project) => void;
@@ -93,7 +91,6 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
   t,
   mediaMap,
   hapticsEnabled,
-  adSettings,
   customFonts,
   customPresets,
   onSaveProject,
@@ -855,7 +852,6 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
         <ExportModal
           project={project}
           mediaMap={mediaMap}
-          adSettings={adSettings}
           t={t}
           onClose={() => setShowExport(false)}
         />

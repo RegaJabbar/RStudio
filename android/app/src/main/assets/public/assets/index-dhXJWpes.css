@@ -81,13 +81,11 @@
       "Segoe UI Symbol", "Noto Color Emoji";
     --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono",
       "Courier New", monospace;
-    --color-amber-200: oklch(92.4% .12 95.746);
     --color-amber-300: oklch(87.9% .169 91.605);
     --color-amber-400: oklch(82.8% .189 84.429);
     --color-amber-500: oklch(76.9% .188 70.08);
     --color-amber-600: oklch(66.6% .179 58.318);
     --color-amber-700: oklch(55.5% .163 48.998);
-    --color-amber-800: oklch(47.3% .137 46.201);
     --color-amber-900: oklch(41.4% .112 45.904);
     --color-emerald-300: oklch(84.5% .143 164.978);
     --color-emerald-400: oklch(76.5% .177 163.223);
@@ -152,7 +150,6 @@
     --font-weight-semibold: 600;
     --font-weight-bold: 700;
     --tracking-tight: -.025em;
-    --tracking-wider: .05em;
     --leading-relaxed: 1.625;
     --radius-xs: .125rem;
     --radius-md: .375rem;
@@ -612,10 +609,6 @@
     margin-bottom: calc(var(--spacing) * 4);
   }
 
-  .mb-5 {
-    margin-bottom: calc(var(--spacing) * 5);
-  }
-
   .mb-6 {
     margin-bottom: calc(var(--spacing) * 6);
   }
@@ -766,10 +759,6 @@
 
   .min-h-\[48px\] {
     min-height: 48px;
-  }
-
-  .min-h-\[60px\] {
-    min-height: 60px;
   }
 
   .min-h-\[180px\] {
@@ -1087,10 +1076,6 @@
     align-self: center;
   }
 
-  .self-end {
-    align-self: flex-end;
-  }
-
   .self-start {
     align-self: flex-start;
   }
@@ -1220,16 +1205,6 @@
   @supports (color: color-mix(in lab, red, red)) {
     .border-amber-500\/40 {
       border-color: color-mix(in oklab, var(--color-amber-500) 40%, transparent);
-    }
-  }
-
-  .border-amber-500\/50 {
-    border-color: #f99c0080;
-  }
-
-  @supports (color: color-mix(in lab, red, red)) {
-    .border-amber-500\/50 {
-      border-color: color-mix(in oklab, var(--color-amber-500) 50%, transparent);
     }
   }
 
@@ -1685,16 +1660,6 @@
     }
   }
 
-  .bg-white\/80 {
-    background-color: #fffc;
-  }
-
-  @supports (color: color-mix(in lab, red, red)) {
-    .bg-white\/80 {
-      background-color: color-mix(in oklab, var(--color-white) 80%, transparent);
-    }
-  }
-
   .bg-white\/90 {
     background-color: #ffffffe6;
   }
@@ -1842,10 +1807,6 @@
     padding: calc(var(--spacing) * .5);
   }
 
-  .p-1\.5 {
-    padding: calc(var(--spacing) * 1.5);
-  }
-
   .p-2 {
     padding: calc(var(--spacing) * 2);
   }
@@ -1928,10 +1889,6 @@
 
   .py-3 {
     padding-block: calc(var(--spacing) * 3);
-  }
-
-  .pt-1 {
-    padding-top: var(--spacing);
   }
 
   .pt-3 {
@@ -2033,11 +1990,6 @@
     letter-spacing: var(--tracking-tight);
   }
 
-  .tracking-wider {
-    --tw-tracking: var(--tracking-wider);
-    letter-spacing: var(--tracking-wider);
-  }
-
   .whitespace-nowrap {
     white-space: nowrap;
   }
@@ -2052,10 +2004,6 @@
 
   .text-amber-700 {
     color: var(--color-amber-700);
-  }
-
-  .text-amber-800 {
-    color: var(--color-amber-800);
   }
 
   .text-cyan-200 {
@@ -2150,10 +2098,6 @@
     text-transform: capitalize;
   }
 
-  .uppercase {
-    text-transform: uppercase;
-  }
-
   .tabular-nums {
     --tw-numeric-spacing: tabular-nums;
     font-variant-numeric: var(--tw-ordinal, ) var(--tw-slashed-zero, ) var(--tw-numeric-figure, ) var(--tw-numeric-spacing, ) var(--tw-numeric-fraction, );
@@ -2162,10 +2106,6 @@
   .antialiased {
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
-  }
-
-  .accent-amber-500 {
-    accent-color: var(--color-amber-500);
   }
 
   .accent-cyan-500 {
@@ -2186,10 +2126,6 @@
 
   .opacity-70 {
     opacity: .7;
-  }
-
-  .opacity-80 {
-    opacity: .8;
   }
 
   .shadow-2xl {
@@ -2384,10 +2320,6 @@
 
     .hover\:border-violet-500:hover {
       border-color: var(--color-violet-500);
-    }
-
-    .hover\:bg-amber-400:hover {
-      background-color: var(--color-amber-400);
     }
 
     .hover\:bg-cyan-400:hover {
@@ -2707,10 +2639,6 @@
 
   .dark\:bg-zinc-800:where(.dark, .dark *) {
     background-color: var(--color-zinc-800);
-  }
-
-  .dark\:text-amber-200:where(.dark, .dark *) {
-    color: var(--color-amber-200);
   }
 
   .dark\:text-amber-300:where(.dark, .dark *) {
