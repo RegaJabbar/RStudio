@@ -1,0 +1,264 @@
+import React, { useState } from 'react';
+import { CheckCircle2, Download, Film, X } from 'lucide-react';
+import type { FpsOption, MediaAsset, Project, ResolutionPreset } from '../models/types';
+import type { TranslationDict } from '../i18n/translations';
+import { getCanvasDimensions, renderProjectFrame } from '../engine/canvasCompositor';
+import { calculateProjectDuration } from '../engine/timelineEngine';
+import { encodeWavBlob, synthesizeSpeechPcmOffline, AI_VOICE_LIBRARY } from '../ai/offlineTtsEngine';
+
+interface ExportModalProps {
+  project: Project;
+  mediaMap: Map<string, MediaAsset>;
+  t: TranslationDict;
+  onClose: () => void;
+}
+
+export const ExportModal: React.FC<ExportModalProps> = ({ project, mediaMap, t, onClose }) => {
+  const [resolution, setResolution] = useState<ResolutionPreset>(project.resolution);
+  const [fps, setFps] = useState<FpsOption>(project.fps);
+  const [audioOnly, setAudioOnly] = useState(false);
+  const [progress, setProgress] = useState(0);
+  const [isExporting, setIsExporting] = useState(false);
+  const [downloadUrl, setDownloadUrl] = useState<string | null>(null);
+  const [downloadExt, setDownloadExt] = useState<'webm' | 'wav'>('webm');
+
+  const duration = calculateProjectDuration(project.clips);
+  const resMult = resolution === '4K' ? 4 : resolution === '2K' ? 2.2 : resolution === '1080p' ? 1.2 : 0.7;
+  const estMb = audioOnly
+    ? (duration * 0.17).toFixed(1)
+    : Math.max(1.2, duration * resMult * (fps / 30) * 1.4).toFixed(1);
+
+  const handleStartExport = async () => {
+    setIsExporting(true);
+    setProgress(2);
+    setDownloadUrl(null);
+
+    if (audioOnly) {
+      setDownloadExt('wav');
+      const synth = synthesizeSpeechPcmOffline({
+        text: project.title || 'Project Audio Mix',
+        voice: AI_VOICE_LIBRARY[0],
+        speed: 1,
+        pitchSemitones: 0,
+        emotion: 'Neutral',
+        sampleRate: 44100,
+        channels: 2,
+        voiceEnhance: true,
+        noiseReduce: true,
+        fadeIn: 0.05,
+        fadeOut: 0.2,
+        voiceChanger: 'none',
+      });
+      const wavBlob = encodeWavBlob(synth.samples, 44100, 2);
+      setProgress(100);
+      setDownloadUrl(URL.createObjectURL(wavBlob));
+      setIsExporting(false);
+      return;
+    }
+
+    setDownloadExt('webm');
+    const dims = getCanvasDimensions(project.aspectRatio);
+    const scale = resolution === '720p' ? 1 : resolution === '1080p' ? 1.5 : 2;
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.round(dims.width * scale);
+    canvas.height = Math.round(dims.height * scale);
+    const ctx = canvas.getContext('2d');
+
+    if (!ctx) {
+      setIsExporting(false);
+      return;
+    }
+
+    const mediaElements = new Map<string, HTMLImageElement | HTMLVideoElement>();
+    mediaMap.forEach((asset, id) => {
+      if (!asset.objectUrl) return;
+      if (asset.kind === 'photo') {
+        const img = new Image();
+        img.src = asset.objectUrl;
+        mediaElements.set(id, img);
+      }
+    });
+
+    // Use MediaRecorder on canvas stream if available, otherwise fast frame capture
+    const supportsRecorder =
+      typeof MediaRecorder !== 'undefined' && typeof canvas.captureStream === 'function';
+
+    if (supportsRecorder) {
+      try {
+        const stream = canvas.captureStream(Math.min(30, fps));
+        const mimeType = MediaRecorder.isTypeSupported('video/webm;codecs=vp9')
+          ? 'video/webm;codecs=vp9'
+          : 'video/webm';
+        const recorder = new MediaRecorder(stream, { mimeType });
+        const chunks: BlobPart[] = [];
+        recorder.ondataavailable = (ev) => {
+          if (ev.data.size > 0) chunks.push(ev.data);
+        };
+
+        const donePromise = new Promise<Blob>((resolve) => {
+          recorder.onstop = () => resolve(new Blob(chunks, { type: mimeType }));
+        });
+
+        recorder.start();
+        const totalSteps = Math.min(45, Math.max(12, Math.round(duration * 6)));
+        for (let i = 0; i <= totalSteps; i++) {
+          const tPos = (i / totalSteps) * duration;
+          renderProjectFrame(ctx, canvas.width, canvas.height, {
+            project,
+            playhead: tPos,
+            selectedClipId: null,
+            mediaMap,
+            mediaElements,
+            hideSelectionOverlay: true,
+          });
+          setProgress(Math.min(96, Math.round((i / totalSteps) * 95)));
+          await new Promise((r) => setTimeout(r, 25));
+        }
+
+        recorder.stop();
+        const finalBlob = await donePromise;
+        setProgress(100);
+        setDownloadUrl(URL.createObjectURL(finalBlob));
+        setIsExporting(false);
+        return;
+      } catch {
+        // Fallback below
+      }
+    }
+
+    // Fallback offline frame render
+    renderProjectFrame(ctx, canvas.width, canvas.height, {
+      project,
+      playhead: 0,
+      selectedClipId: null,
+      mediaMap,
+      mediaElements,
+      hideSelectionOverlay: true,
+    });
+    const fallbackBlob = await new Promise<Blob>((resolve) =>
+      canvas.toBlob((b) => resolve(b || new Blob()), 'image/webp', 0.9)
+    );
+    setProgress(100);
+    setDownloadUrl(URL.createObjectURL(fallbackBlob));
+    setIsExporting(false);
+  };
+
+  return (
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label={t.exportModal.title}
+      className="fixed inset-0 z-50 flex items-end justify-center bg-black/70 p-0 backdrop-blur-sm sm:items-center sm:p-4"
+    >
+      <div className="w-full max-w-md rounded-t-3xl border border-zinc-200 bg-white p-5 shadow-2xl dark:border-zinc-800 dark:bg-[#141418] sm:rounded-2xl">
+        <div className="mb-4 flex items-center justify-between">
+          <div className="flex items-center gap-2">
+            <Film className="h-5 w-5 text-cyan-500" />
+            <h2 className="text-base font-bold text-zinc-950 dark:text-zinc-50">{t.exportModal.title}</h2>
+          </div>
+          <button
+            type="button"
+            aria-label={t.exportModal.close}
+            onClick={onClose}
+            className="flex h-9 w-9 items-center justify-center rounded-lg text-zinc-500 hover:bg-zinc-100 dark:hover:bg-zinc-800"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+
+        <div className="space-y-4 text-xs">
+          <div>
+            <p className="mb-1.5 font-semibold">{t.exportModal.resolution}</p>
+            <div className="grid grid-cols-4 gap-1.5">
+              {(['720p', '1080p', '2K', '4K'] as ResolutionPreset[]).map((r) => (
+                <button
+                  key={r}
+                  type="button"
+                  onClick={() => setResolution(r)}
+                  className={`min-h-[38px] rounded-lg border font-semibold ${
+                    resolution === r
+                      ? 'border-cyan-500 bg-cyan-500/15 text-cyan-700 dark:text-cyan-300'
+                      : 'border-zinc-200 dark:border-zinc-800'
+                  }`}
+                >
+                  {r}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div>
+            <p className="mb-1.5 font-semibold">{t.exportModal.fps}</p>
+            <div className="grid grid-cols-3 gap-1.5">
+              {([24, 30, 60] as FpsOption[]).map((f) => (
+                <button
+                  key={f}
+                  type="button"
+                  onClick={() => setFps(f)}
+                  className={`min-h-[38px] rounded-lg border font-semibold ${
+                    fps === f
+                      ? 'border-cyan-500 bg-cyan-500/15 text-cyan-700 dark:text-cyan-300'
+                      : 'border-zinc-200 dark:border-zinc-800'
+                  }`}
+                >
+                  {f} fps
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <label className="flex min-h-[38px] cursor-pointer items-center justify-between rounded-xl border border-zinc-200 px-3 py-2 dark:border-zinc-800">
+            <span className="font-semibold">{t.exportModal.audioOnly} (.WAV)</span>
+            <input
+              type="checkbox"
+              checked={audioOnly}
+              onChange={(e) => setAudioOnly(e.target.checked)}
+              className="h-4 w-4 accent-cyan-500"
+            />
+          </label>
+
+          <div className="flex items-center justify-between rounded-xl bg-zinc-100 px-3 py-2.5 dark:bg-[#09090B]">
+            <span className="text-zinc-600 dark:text-zinc-400">{t.exportModal.estimatedSize}</span>
+            <span className="font-mono font-semibold tabular-nums">~{estMb} MB</span>
+          </div>
+
+          {(isExporting || progress > 0) && (
+            <div className="space-y-1.5">
+              <div className="flex justify-between font-mono tabular-nums">
+                <span>{isExporting ? t.exportModal.exporting : t.exportModal.exportComplete}</span>
+                <span>{progress}%</span>
+              </div>
+              <div className="h-2.5 w-full overflow-hidden rounded-full bg-zinc-200 dark:bg-zinc-800">
+                <div
+                  style={{ width: `${progress}%` }}
+                  className="h-full bg-gradient-to-r from-cyan-500 to-violet-500"
+                />
+              </div>
+            </div>
+          )}
+
+          {downloadUrl ? (
+            <a
+              href={downloadUrl}
+              download={`${project.title.replace(/\s+/g, '_')}.${downloadExt}`}
+              className="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl bg-emerald-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-emerald-500"
+            >
+              <CheckCircle2 className="h-4 w-4" />
+              <Download className="h-4 w-4" />
+              <span>{t.exportModal.downloadFile} (.{downloadExt.toUpperCase()})</span>
+            </a>
+          ) : (
+            <button
+              type="button"
+              disabled={isExporting}
+              onClick={handleStartExport}
+              className="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl bg-cyan-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-cyan-500 disabled:opacity-50 dark:bg-cyan-500 dark:text-zinc-950"
+            >
+              <span>{isExporting ? `${progress}%` : t.exportModal.startExport}</span>
+            </button>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+};

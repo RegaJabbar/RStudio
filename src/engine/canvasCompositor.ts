@@ -1,0 +1,687 @@
+import type { AspectRatio, BlendMode, Clip, MediaAsset, Project } from '../models/types';
+import { evaluateClipAnimationTransform } from './animationLibrary';
+import { interpolateClipTransformAtTime } from './timelineEngine';
+
+export interface FilterPreset {
+  id: string;
+  name: string;
+  cssFilter: string;
+  tint?: string;
+}
+
+export const FILTER_PRESETS: FilterPreset[] = [
+  { id: 'none', name: 'Original', cssFilter: 'none' },
+  { id: 'cyber-teal', name: 'Cyber Teal', cssFilter: 'contrast(1.14) saturate(1.25) hue-rotate(-8deg)', tint: 'rgba(6, 182, 212, 0.08)' },
+  { id: 'cinematic-warm', name: 'Cinema Gold', cssFilter: 'contrast(1.1) saturate(1.12) sepia(0.18)', tint: 'rgba(245, 158, 11, 0.08)' },
+  { id: 'noir-bw', name: 'Noir B&W', cssFilter: 'grayscale(1) contrast(1.28)' },
+  { id: 'vintage-film', name: 'Vintage 35mm', cssFilter: 'sepia(0.32) contrast(0.95) brightness(1.04)' },
+  { id: 'vivid-pop', name: 'Vivid HDR', cssFilter: 'saturate(1.45) contrast(1.16) brightness(1.03)' },
+  { id: 'arctic-blue', name: 'Arctic Crisp', cssFilter: 'saturate(0.9) contrast(1.12) hue-rotate(12deg)', tint: 'rgba(56, 189, 248, 0.09)' },
+];
+
+export function getCanvasDimensions(ratio: AspectRatio): { width: number; height: number } {
+  switch (ratio) {
+    case '9:16':
+      return { width: 540, height: 960 };
+    case '16:9':
+      return { width: 960, height: 540 };
+    case '1:1':
+      return { width: 720, height: 720 };
+    case '4:5':
+      return { width: 640, height: 800 };
+  }
+}
+
+function mapBlendMode(mode: BlendMode): GlobalCompositeOperation {
+  switch (mode) {
+    case 'screen':
+      return 'screen';
+    case 'multiply':
+      return 'multiply';
+    case 'overlay':
+      return 'overlay';
+    case 'add':
+      return 'lighter';
+    case 'soft-light':
+      return 'soft-light';
+    default:
+      return 'source-over';
+  }
+}
+
+export interface CompositorRenderOptions {
+  project: Project;
+  playhead: number;
+  selectedClipId: string | null;
+  mediaMap: Map<string, MediaAsset>;
+  mediaElements: Map<string, HTMLImageElement | HTMLVideoElement>;
+  showSnapGuides?: { x?: boolean; y?: boolean };
+  hideSelectionOverlay?: boolean;
+}
+
+export function renderProjectFrame(
+  ctx: CanvasRenderingContext2D,
+  width: number,
+  height: number,
+  opts: CompositorRenderOptions
+): void {
+  const { project, playhead, selectedClipId, mediaElements, showSnapGuides, hideSelectionOverlay } = opts;
+
+  ctx.save();
+  ctx.clearRect(0, 0, width, height);
+
+  // 1. Canvas Background
+  ctx.fillStyle = project.backgroundColor || '#09090B';
+  ctx.fillRect(0, 0, width, height);
+
+  if (project.backgroundBlur > 0) {
+    const grad = ctx.createRadialGradient(width * 0.5, height * 0.45, 20, width * 0.5, height * 0.5, Math.max(width, height) * 0.7);
+    grad.addColorStop(0, 'rgba(6, 182, 212, 0.16)');
+    grad.addColorStop(0.5, 'rgba(139, 92, 246, 0.12)');
+    grad.addColorStop(1, 'rgba(9, 9, 11, 0.9)');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, width, height);
+  }
+
+  // Track rendering order: bottom-most visual tracks first (video -> overlay -> text -> sticker -> effect)
+  const trackOrderMap = new Map<string, number>();
+  project.tracks.forEach((tr) => trackOrderMap.set(tr.id, tr.order));
+
+  const activeClips = project.clips
+    .filter((c) => c.type !== 'audio' && playhead >= c.startTime && playhead <= c.startTime + c.duration)
+    .sort((a, b) => {
+      const oa = trackOrderMap.get(a.trackId) ?? 0;
+      const ob = trackOrderMap.get(b.trackId) ?? 0;
+      return ob - oa; // higher order (Main Video) rendered first, lower order (Effects/Text/Stickers) on top
+    });
+
+  let selectedBounds: { cx: number; cy: number; w: number; h: number; rot: number } | null = null;
+
+  for (const clip of activeClips) {
+    const track = project.tracks.find((t) => t.id === clip.trackId);
+    if (track?.muted) continue;
+
+    const localTime = playhead - clip.startTime;
+    const kfTransform = interpolateClipTransformAtTime(clip, localTime);
+    const animEval = evaluateClipAnimationTransform(clip, localTime);
+
+    const cx = width * 0.5 + (kfTransform.x + animEval.offsetX) * width;
+    const cy = height * 0.5 + (kfTransform.y + animEval.offsetY) * height;
+    const sx = kfTransform.scaleX * animEval.scaleX;
+    const sy = kfTransform.scaleY * animEval.scaleY;
+    const rotRad = ((kfTransform.rotation + animEval.rotation) * Math.PI) / 180;
+    const alpha = Math.max(0, Math.min(1, kfTransform.opacity * animEval.opacity));
+
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    ctx.globalCompositeOperation = mapBlendMode(clip.blendMode);
+
+    // Filter + Adjustments string
+    const filterPreset = FILTER_PRESETS.find((f) => f.id === clip.filterId);
+    const adj = clip.adjust;
+    const brightness = 100 + adj.brightness + adj.exposure * 0.5;
+    const contrast = 100 + adj.contrast;
+    const saturate = 100 + adj.saturation;
+    const hueDeg = adj.hue + kfTransform.hueOffset;
+    const blurPx = animEval.blur + clip.motionBlur * 0.08;
+
+    const filterParts: string[] = [];
+    if (brightness !== 100) filterParts.push(`brightness(${Math.max(10, brightness)}%)`);
+    if (contrast !== 100) filterParts.push(`contrast(${Math.max(10, contrast)}%)`);
+    if (saturate !== 100) filterParts.push(`saturate(${Math.max(0, saturate)}%)`);
+    if (hueDeg !== 0) filterParts.push(`hue-rotate(${hueDeg}deg)`);
+    if (blurPx > 0.2) filterParts.push(`blur(${blurPx.toFixed(1)}px)`);
+    if (filterPreset && filterPreset.cssFilter !== 'none') filterParts.push(filterPreset.cssFilter);
+    if (filterParts.length > 0) {
+      ctx.filter = filterParts.join(' ');
+    }
+
+    ctx.translate(cx, cy);
+    ctx.rotate(rotRad);
+    ctx.scale(sx, sy);
+
+    let boxW = width * 0.85;
+    let boxH = height * 0.85;
+
+    if (clip.type === 'video' || clip.type === 'photo' || clip.type === 'overlay') {
+      const baseScale = clip.type === 'overlay' ? 0.48 : 1;
+      boxW = width * baseScale;
+      boxH = height * baseScale;
+
+      if (animEval.clipPercent < 1) {
+        ctx.beginPath();
+        ctx.rect(-boxW / 2, -boxH / 2, boxW * animEval.clipPercent, boxH);
+        ctx.clip();
+      }
+
+      if (clip.cutout.enabled) {
+        // Smart subject oval/rounded-portrait mask or chroma key cutout
+        ctx.beginPath();
+        if (clip.cutout.mode === 'smart') {
+          ctx.ellipse(0, 0, boxW * 0.36, boxH * 0.42, 0, 0, Math.PI * 2);
+        } else {
+          ctx.roundRect(-boxW * 0.44, -boxH * 0.44, boxW * 0.88, boxH * 0.88, 18);
+        }
+        ctx.clip();
+      }
+
+      const mediaEl = clip.mediaId ? mediaElements.get(clip.mediaId) : undefined;
+      if (mediaEl) {
+        drawMediaCover(ctx, mediaEl, -boxW / 2, -boxH / 2, boxW, boxH);
+      } else {
+        drawSyntheticFootage(ctx, clip, localTime, -boxW / 2, -boxH / 2, boxW, boxH);
+      }
+
+      if (filterPreset?.tint) {
+        ctx.fillStyle = filterPreset.tint;
+        ctx.fillRect(-boxW / 2, -boxH / 2, boxW, boxH);
+      }
+      if (adj.temperature !== 0) {
+        ctx.fillStyle = adj.temperature > 0 ? `rgba(249, 115, 22, ${adj.temperature / 400})` : `rgba(56, 189, 248, ${Math.abs(adj.temperature) / 400})`;
+        ctx.fillRect(-boxW / 2, -boxH / 2, boxW, boxH);
+      }
+      if (adj.vignette > 0) {
+        const vig = ctx.createRadialGradient(0, 0, boxW * 0.2, 0, 0, Math.max(boxW, boxH) * 0.7);
+        vig.addColorStop(0, 'rgba(0,0,0,0)');
+        vig.addColorStop(1, `rgba(0,0,0,${(adj.vignette / 100) * 0.85})`);
+        ctx.fillStyle = vig;
+        ctx.fillRect(-boxW / 2, -boxH / 2, boxW, boxH);
+      }
+
+      if (animEval.flashAlpha > 0.01) {
+        ctx.fillStyle = `rgba(255,255,255,${Math.min(1, animEval.flashAlpha)})`;
+        ctx.fillRect(-boxW / 2, -boxH / 2, boxW, boxH);
+      }
+
+      if (Math.abs(animEval.glitchOffset) > 0.5) {
+        ctx.fillStyle = 'rgba(6, 182, 212, 0.25)';
+        ctx.fillRect(-boxW / 2 + animEval.glitchOffset, -boxH * 0.18, boxW, boxH * 0.14);
+        ctx.fillStyle = 'rgba(236, 72, 153, 0.25)';
+        ctx.fillRect(-boxW / 2 - animEval.glitchOffset, boxH * 0.08, boxW, boxH * 0.12);
+      }
+    } else if (clip.type === 'text') {
+      const dims = drawTextLayer(ctx, clip, localTime, animEval.typewriterRatio, animEval.glitchOffset);
+      boxW = dims.w;
+      boxH = dims.h;
+    } else if (clip.type === 'sticker') {
+      boxW = 190;
+      boxH = 140;
+      drawStickerLayer(ctx, clip.stickerKind || 'hud-reticle', localTime);
+    } else if (clip.type === 'effect') {
+      boxW = width;
+      boxH = height;
+      drawEffectLayer(ctx, clip.effectKind || 'rgb-glitch', localTime, width, height);
+    }
+
+    ctx.restore();
+
+    if (clip.id === selectedClipId) {
+      selectedBounds = {
+        cx,
+        cy,
+        w: boxW * Math.abs(sx),
+        h: boxH * Math.abs(sy),
+        rot: rotRad,
+      };
+    }
+  }
+
+  // Magnetic Snap Guides
+  if (showSnapGuides?.x) {
+    ctx.save();
+    ctx.strokeStyle = '#06B6D4';
+    ctx.lineWidth = 1.5;
+    ctx.setLineDash([6, 4]);
+    ctx.beginPath();
+    ctx.moveTo(width / 2, 0);
+    ctx.lineTo(width / 2, height);
+    ctx.stroke();
+    ctx.restore();
+  }
+  if (showSnapGuides?.y) {
+    ctx.save();
+    ctx.strokeStyle = '#8B5CF6';
+    ctx.lineWidth = 1.5;
+    ctx.setLineDash([6, 4]);
+    ctx.beginPath();
+    ctx.moveTo(0, height / 2);
+    ctx.lineTo(width, height / 2);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  // Selection Bounding Box & Touch Handles
+  if (!hideSelectionOverlay && selectedBounds) {
+    ctx.save();
+    ctx.translate(selectedBounds.cx, selectedBounds.cy);
+    ctx.rotate(selectedBounds.rot);
+    const hw = Math.min(width * 0.92, Math.max(80, selectedBounds.w)) / 2;
+    const hh = Math.min(height * 0.92, Math.max(48, selectedBounds.h)) / 2;
+    ctx.strokeStyle = '#22D3EE';
+    ctx.lineWidth = 2;
+    ctx.strokeRect(-hw, -hh, hw * 2, hh * 2);
+
+    // Corner handles
+    const corners = [
+      [-hw, -hh],
+      [hw, -hh],
+      [hw, hh],
+      [-hw, hh],
+    ];
+    for (const [x, y] of corners) {
+      ctx.fillStyle = '#FFFFFF';
+      ctx.beginPath();
+      ctx.arc(x, y, 5.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#06B6D4';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  ctx.restore();
+}
+
+function drawMediaCover(
+  ctx: CanvasRenderingContext2D,
+  el: HTMLImageElement | HTMLVideoElement,
+  x: number,
+  y: number,
+  w: number,
+  h: number
+): void {
+  const mw = el instanceof HTMLVideoElement ? el.videoWidth || w : el.naturalWidth || w;
+  const mh = el instanceof HTMLVideoElement ? el.videoHeight || h : el.naturalHeight || h;
+  if (mw === 0 || mh === 0) return;
+  const scale = Math.max(w / mw, h / mh);
+  const dw = mw * scale;
+  const dh = mh * scale;
+  ctx.drawImage(el, x + (w - dw) / 2, y + (h - dh) / 2, dw, dh);
+}
+
+function drawSyntheticFootage(
+  ctx: CanvasRenderingContext2D,
+  clip: Clip,
+  t: number,
+  x: number,
+  y: number,
+  w: number,
+  h: number
+): void {
+  const kind = clip.syntheticKind || 'neon-city';
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(x, y, w, h);
+  ctx.clip();
+
+  if (kind === 'neon-city') {
+    const grad = ctx.createLinearGradient(x, y, x + w, y + h);
+    grad.addColorStop(0, '#0F172A');
+    grad.addColorStop(0.5, '#1E1B4B');
+    grad.addColorStop(1, '#09090B');
+    ctx.fillStyle = grad;
+    ctx.fillRect(x, y, w, h);
+
+    const horizon = y + h * 0.56;
+
+    // Glowing orb
+    const sunGrad = ctx.createRadialGradient(x + w * 0.5, horizon - 36, 10, x + w * 0.5, horizon - 36, w * 0.32);
+    sunGrad.addColorStop(0, 'rgba(34, 211, 238, 0.95)');
+    sunGrad.addColorStop(0.55, 'rgba(139, 92, 246, 0.55)');
+    sunGrad.addColorStop(1, 'rgba(139, 92, 246, 0)');
+    ctx.fillStyle = sunGrad;
+    ctx.beginPath();
+    ctx.arc(x + w * 0.5, horizon - 36, w * 0.32, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Skyline silhouettes
+    ctx.fillStyle = '#0B1120';
+    const bWidths = [0.12, 0.14, 0.1, 0.18, 0.12, 0.16, 0.18];
+    const bHeights = [0.16, 0.24, 0.14, 0.3, 0.2, 0.26, 0.15];
+    let bx = x;
+    bWidths.forEach((bw, idx) => {
+      const wPx = w * bw;
+      const hPx = h * bHeights[idx];
+      ctx.fillRect(bx, horizon - hPx, wPx - 3, hPx);
+      ctx.fillStyle = idx % 2 === 0 ? 'rgba(34, 211, 238, 0.5)' : 'rgba(167, 139, 250, 0.45)';
+      ctx.fillRect(bx + 6, horizon - hPx + 10, wPx * 0.25, 4);
+      ctx.fillStyle = '#0B1120';
+      bx += wPx;
+    });
+
+    // Moving perspective grid
+    ctx.strokeStyle = 'rgba(34, 211, 238, 0.55)';
+    ctx.lineWidth = 1.8;
+    for (let i = -5; i <= 5; i++) {
+      ctx.beginPath();
+      ctx.moveTo(x + w * 0.5 + i * 16, horizon);
+      ctx.lineTo(x + w * 0.5 + i * 95, y + h);
+      ctx.stroke();
+    }
+    for (let row = 0; row < 7; row++) {
+      const prog = ((row / 7 + t * 0.35) % 1);
+      const ry = horizon + Math.pow(prog, 1.8) * (h * 0.44);
+      ctx.beginPath();
+      ctx.moveTo(x, ry);
+      ctx.lineTo(x + w, ry);
+      ctx.stroke();
+    }
+  } else if (kind === 'mountain-sunset') {
+    const sky = ctx.createLinearGradient(x, y, x, y + h);
+    sky.addColorStop(0, '#1E1B4B');
+    sky.addColorStop(0.45, '#7C2D12');
+    sky.addColorStop(0.7, '#F59E0B');
+    sky.addColorStop(1, '#09090B');
+    ctx.fillStyle = sky;
+    ctx.fillRect(x, y, w, h);
+
+    // Sun drift
+    const sunY = y + h * 0.48 - Math.sin(t * 0.5) * 14;
+    ctx.fillStyle = 'rgba(253, 224, 71, 0.9)';
+    ctx.beginPath();
+    ctx.arc(x + w * 0.5, sunY, w * 0.14, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Mountain silhouettes
+    ctx.fillStyle = '#18181B';
+    ctx.beginPath();
+    ctx.moveTo(x, y + h);
+    ctx.lineTo(x, y + h * 0.68);
+    ctx.lineTo(x + w * 0.28, y + h * 0.52);
+    ctx.lineTo(x + w * 0.52, y + h * 0.66);
+    ctx.lineTo(x + w * 0.78, y + h * 0.48);
+    ctx.lineTo(x + w, y + h * 0.65);
+    ctx.lineTo(x + w, y + h);
+    ctx.closePath();
+    ctx.fill();
+  } else {
+    // Product Showcase / Abstract Studio
+    const bg = ctx.createLinearGradient(x, y, x + w, y + h);
+    bg.addColorStop(0, '#0F172A');
+    bg.addColorStop(0.5, '#1E293B');
+    bg.addColorStop(1, '#09090B');
+    ctx.fillStyle = bg;
+    ctx.fillRect(x, y, w, h);
+
+    const pulse = 1 + Math.sin(t * 2) * 0.08;
+    ctx.strokeStyle = clip.accentColor || '#38BDF8';
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.arc(x + w * 0.5, y + h * 0.5, w * 0.22 * pulse, 0, Math.PI * 2);
+    ctx.stroke();
+
+    ctx.fillStyle = 'rgba(255,255,255,0.08)';
+    ctx.beginPath();
+    ctx.roundRect(x + w * 0.28, y + h * 0.34, w * 0.44, h * 0.32, 24);
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(255,255,255,0.25)';
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+  }
+
+  ctx.restore();
+}
+
+function drawTextLayer(
+  ctx: CanvasRenderingContext2D,
+  clip: Clip,
+  localTime: number,
+  typewriterRatio: number,
+  glitchOffset: number
+): { w: number; h: number } {
+  const style = clip.textStyle;
+  const fullText = clip.textContent || 'Studio Text';
+  const visibleLen = typewriterRatio < 1 ? Math.max(1, Math.floor(fullText.length * typewriterRatio)) : fullText.length;
+  const text = fullText.slice(0, visibleLen);
+
+  const fontSize = style?.fontSize ?? 42;
+  const fontWeight = style?.fontWeight ?? 700;
+  const fontFamily = style?.fontFamily ?? 'Plus Jakarta Sans';
+  ctx.font = `${fontWeight} ${fontSize}px "${fontFamily}", system-ui, sans-serif`;
+  ctx.textBaseline = 'middle';
+  ctx.textAlign = style?.alignment || 'center';
+
+  const maxLineBudget = 440;
+  const rawLines = text.split('\n');
+  const lines: string[] = [];
+  for (const raw of rawLines) {
+    const words = raw.split(/\s+/).filter(Boolean);
+    if (words.length === 0) {
+      lines.push('');
+      continue;
+    }
+    let current = words[0];
+    for (let i = 1; i < words.length; i++) {
+      const candidate = `${current} ${words[i]}`;
+      if (ctx.measureText(candidate).width <= maxLineBudget) {
+        current = candidate;
+      } else {
+        lines.push(current);
+        current = words[i];
+      }
+    }
+    lines.push(current);
+  }
+
+  const lineH = fontSize * (style?.lineHeight ?? 1.2);
+  let maxW = 0;
+  for (const line of lines) {
+    maxW = Math.max(maxW, ctx.measureText(line).width + Math.abs(style?.letterSpacing ?? 0) * line.length);
+  }
+  const totalH = lines.length * lineH + (style?.bilingualText ? fontSize * 0.85 : 0);
+  const pad = style?.bgPadding ?? 12;
+
+  // Background box
+  if ((style?.bgOpacity ?? 0) > 0.01) {
+    ctx.save();
+    ctx.globalAlpha *= style?.bgOpacity ?? 0.6;
+    ctx.fillStyle = style?.bgColor || '#09090B';
+    ctx.beginPath();
+    ctx.roundRect(-maxW / 2 - pad, -totalH / 2 - pad * 0.6, maxW + pad * 2, totalH + pad * 1.2, style?.bgRadius ?? 8);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  // Shadow & Glow
+  ctx.save();
+  if ((style?.glowIntensity ?? 0) > 0 || style?.visualEffect === 'neon') {
+    ctx.shadowColor = style?.glowColor || '#06B6D4';
+    ctx.shadowBlur = Math.max(12, style?.glowIntensity || 18);
+    ctx.shadowOffsetX = 0;
+    ctx.shadowOffsetY = 0;
+  } else if ((style?.shadowOpacity ?? 0) > 0) {
+    const rad = ((style?.shadowAngle ?? 135) * Math.PI) / 180;
+    const dist = style?.shadowOffset ?? 4;
+    ctx.shadowColor = style?.shadowColor || 'rgba(0,0,0,0.75)';
+    ctx.shadowBlur = style?.shadowBlur ?? 8;
+    ctx.shadowOffsetX = Math.cos(rad) * dist;
+    ctx.shadowOffsetY = Math.sin(rad) * dist;
+  }
+
+  // Curved / Arc text rendering
+  if (style && Math.abs(style.curveRadius) > 5) {
+    const radius = Math.max(90, 420 - Math.abs(style.curveRadius) * 3);
+    const upward = style.curveRadius > 0;
+    const chars = text.split('');
+    const totalAngle = Math.min(Math.PI * 1.4, (maxW / radius));
+    const startAngle = -totalAngle / 2;
+    const angleStep = chars.length > 1 ? totalAngle / (chars.length - 1) : 0;
+
+    chars.forEach((ch, idx) => {
+      const a = startAngle + idx * angleStep;
+      ctx.save();
+      if (upward) {
+        ctx.translate(Math.sin(a) * radius, radius - Math.cos(a) * radius);
+        ctx.rotate(a);
+      } else {
+        ctx.translate(Math.sin(a) * radius, -radius + Math.cos(a) * radius);
+        ctx.rotate(-a);
+      }
+      if ((style.strokeWidth ?? 0) > 0) {
+        ctx.strokeStyle = style.strokeColor;
+        ctx.lineWidth = style.strokeWidth * 2;
+        ctx.strokeText(ch, 0, 0);
+      }
+      ctx.fillStyle = style.color;
+      ctx.fillText(ch, 0, 0);
+      ctx.restore();
+    });
+  } else {
+    // Word highlight or standard lines
+    const hasWordHighlight =
+      clip.animation.inId === 'txt-word-highlight' ||
+      clip.animation.comboId === 'txt-word-highlight' ||
+      (clip.captionsWords && clip.captionsWords.length > 0 && clip.name.toLowerCase().includes('caption'));
+
+    lines.forEach((line, lineIdx) => {
+      const ly = -totalH / 2 + lineH * (lineIdx + 0.5);
+      const lx =
+        style?.alignment === 'left'
+          ? -maxW / 2
+          : style?.alignment === 'right'
+            ? maxW / 2
+            : 0;
+
+      // Glitch / 3D metallic extra passes
+      if (style?.visualEffect === 'glitch' || Math.abs(glitchOffset) > 0.5) {
+        ctx.fillStyle = '#06B6D4';
+        ctx.fillText(line, lx - 3 + glitchOffset * 0.3, ly);
+        ctx.fillStyle = '#EC4899';
+        ctx.fillText(line, lx + 3 - glitchOffset * 0.3, ly);
+      } else if (style?.visualEffect === 'metallic-3d') {
+        ctx.fillStyle = '#334155';
+        ctx.fillText(line, lx + 3, ly + 3);
+      } else if (style?.visualEffect === 'retro') {
+        ctx.fillStyle = '#F59E0B';
+        ctx.fillText(line, lx + 2.5, ly + 2.5);
+      }
+
+      if (hasWordHighlight && clip.captionsWords && clip.captionsWords.length > 0 && lineIdx === 0) {
+        const words = line.split(/\s+/);
+        const totalLineW = ctx.measureText(line).width;
+        let cursorX = -totalLineW / 2;
+        ctx.textAlign = 'left';
+        words.forEach((w, wi) => {
+          const wt = clip.captionsWords?.[wi];
+          const isActive = wt ? localTime >= wt.start && localTime <= wt.end : false;
+          if ((style?.strokeWidth ?? 0) > 0) {
+            ctx.strokeStyle = style?.strokeColor || '#000000';
+            ctx.lineWidth = (style?.strokeWidth ?? 2) * 2;
+            ctx.strokeText(w, cursorX, ly);
+          }
+          ctx.fillStyle = isActive ? style?.wordHighlightColor || '#22D3EE' : style?.color || '#FFFFFF';
+          ctx.fillText(w, cursorX, ly);
+          cursorX += ctx.measureText(w + ' ').width;
+        });
+        ctx.textAlign = style?.alignment || 'center';
+      } else {
+        if ((style?.strokeWidth ?? 0) > 0 && style?.visualEffect !== 'outline-reveal') {
+          ctx.strokeStyle = style?.strokeColor || '#000000';
+          ctx.lineWidth = (style?.strokeWidth ?? 2) * 2;
+          ctx.strokeText(line, lx, ly);
+        }
+        if (style?.visualEffect === 'outline-reveal') {
+          ctx.strokeStyle = style.color;
+          ctx.lineWidth = 2.5;
+          ctx.strokeText(line, lx, ly);
+        } else {
+          ctx.fillStyle = style?.color || '#FFFFFF';
+          ctx.fillText(line, lx, ly);
+        }
+      }
+    });
+
+    if (style?.bilingualText) {
+      ctx.font = `500 ${Math.round(fontSize * 0.58)}px "${fontFamily}", system-ui, sans-serif`;
+      ctx.fillStyle = '#A5F3FC';
+      ctx.fillText(style.bilingualText, 0, totalH / 2 - fontSize * 0.35);
+    }
+  }
+
+  ctx.restore();
+  return { w: Math.max(120, maxW + pad * 2), h: Math.max(48, totalH + pad * 1.4) };
+}
+
+function drawStickerLayer(ctx: CanvasRenderingContext2D, kind: string, t: number): void {
+  ctx.save();
+  if (kind === 'hud-reticle') {
+    ctx.strokeStyle = '#22D3EE';
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    ctx.arc(0, 0, 52, 0, Math.PI * 2);
+    ctx.stroke();
+
+    ctx.save();
+    ctx.rotate(t * 1.2);
+    ctx.setLineDash([12, 10]);
+    ctx.strokeStyle = '#8B5CF6';
+    ctx.beginPath();
+    ctx.arc(0, 0, 66, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
+
+    ctx.fillStyle = '#22D3EE';
+    ctx.font = '600 11px "JetBrains Mono", monospace';
+    ctx.textAlign = 'center';
+    ctx.fillText('TRACKING LOCK', 0, 82);
+  } else if (kind === 'live-badge') {
+    ctx.fillStyle = '#EF4444';
+    ctx.beginPath();
+    ctx.roundRect(-58, -20, 116, 40, 10);
+    ctx.fill();
+    ctx.fillStyle = '#FFFFFF';
+    ctx.font = '700 18px "Plus Jakarta Sans", sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('REC ●', 0, 0);
+  } else if (kind === 'animated-chart') {
+    const bars = [0.4, 0.75, 0.55, 0.92, 0.68];
+    bars.forEach((b, i) => {
+      const h = 76 * (b * (0.85 + 0.15 * Math.sin(t * 3 + i)));
+      ctx.fillStyle = i % 2 === 0 ? '#06B6D4' : '#8B5CF6';
+      ctx.fillRect(-65 + i * 28, 38 - h, 18, h);
+    });
+  } else {
+    // Callout Arrow / Neon Star
+    ctx.strokeStyle = '#F59E0B';
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.moveTo(-48, 0);
+    ctx.lineTo(36, 0);
+    ctx.lineTo(16, -18);
+    ctx.moveTo(36, 0);
+    ctx.lineTo(16, 18);
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
+function drawEffectLayer(
+  ctx: CanvasRenderingContext2D,
+  kind: string,
+  t: number,
+  width: number,
+  height: number
+): void {
+  ctx.save();
+  if (kind === 'vhs-scanlines') {
+    ctx.fillStyle = 'rgba(255,255,255,0.06)';
+    for (let y = -height / 2; y < height / 2; y += 6) {
+      ctx.fillRect(-width / 2, y + (t * 20) % 6, width, 2);
+    }
+  } else if (kind === 'rgb-glitch') {
+    const bandY = Math.sin(t * 9) * (height * 0.25);
+    ctx.fillStyle = 'rgba(6, 182, 212, 0.16)';
+    ctx.fillRect(-width / 2, bandY, width, 18);
+    ctx.fillStyle = 'rgba(236, 72, 153, 0.16)';
+    ctx.fillRect(-width / 2, bandY + 24, width, 12);
+  } else if (kind === 'light-leak') {
+    const g = ctx.createRadialGradient(-width * 0.35, -height * 0.3, 10, -width * 0.35, -height * 0.3, width * 0.65);
+    g.addColorStop(0, `rgba(249, 115, 22, ${0.28 + 0.12 * Math.sin(t * 2)})`);
+    g.addColorStop(1, 'rgba(249, 115, 22, 0)');
+    ctx.fillStyle = g;
+    ctx.fillRect(-width / 2, -height / 2, width, height);
+  }
+  ctx.restore();
+}
