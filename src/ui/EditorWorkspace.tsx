@@ -518,6 +518,7 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
         <ClipInspectorSheets
           panel={activeSheet.panel}
           project={project}
+          mediaMap={mediaMap}
           selectedClip={selectedClip}
           playhead={playhead}
           onClose={() => setActiveSheet({ kind: 'none' })}

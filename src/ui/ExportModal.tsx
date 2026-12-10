@@ -35,21 +35,78 @@ export const ExportModal: React.FC<ExportModalProps> = ({ project, mediaMap, t, 
 
     if (audioOnly) {
       setDownloadExt('wav');
-      const synth = synthesizeSpeechPcmOffline({
-        text: project.title || 'Project Audio Mix',
-        voice: AI_VOICE_LIBRARY[0],
-        speed: 1,
-        pitchSemitones: 0,
-        emotion: 'Neutral',
-        sampleRate: 44100,
-        channels: 2,
-        voiceEnhance: true,
-        noiseReduce: true,
-        fadeIn: 0.05,
-        fadeOut: 0.2,
-        voiceChanger: 'none',
-      });
-      const wavBlob = encodeWavBlob(synth.samples, 44100, 2);
+      const targetRate = 44100;
+      const totalFrames = Math.max(targetRate, Math.round(duration * targetRate));
+      const mixed = new Float32Array(totalFrames * 2);
+      let hasDecodedAudio = false;
+
+      const audioClips = project.clips.filter((c) => c.type === 'audio' && !c.muted && c.mediaId);
+      const AudioCtx =
+        typeof window !== 'undefined'
+          ? window.AudioContext || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext
+          : undefined;
+
+      if (AudioCtx && audioClips.length > 0) {
+        const ctx = new AudioCtx();
+        try {
+          for (let ci = 0; ci < audioClips.length; ci++) {
+            const clip = audioClips[ci];
+            const asset = clip.mediaId ? mediaMap.get(clip.mediaId) : undefined;
+            if (!asset?.blob) continue;
+            try {
+              const arr = await asset.blob.arrayBuffer();
+              const decoded = await ctx.decodeAudioData(arr);
+              const ch0 = decoded.getChannelData(0);
+              const ch1 = decoded.numberOfChannels > 1 ? decoded.getChannelData(1) : ch0;
+              const startSample = Math.max(0, Math.round(clip.startTime * targetRate));
+              const clipSamples = Math.round(clip.duration * targetRate);
+              const srcRateRatio = decoded.sampleRate / targetRate;
+              const inOffset = Math.round(clip.inPoint * decoded.sampleRate);
+
+              for (let i = 0; i < clipSamples && startSample + i < totalFrames; i++) {
+                const srcIdx = Math.floor(inOffset + i * srcRateRatio);
+                if (srcIdx >= ch0.length) break;
+                const tLocal = i / targetRate;
+                let env = clip.volume;
+                if (clip.fadeIn > 0 && tLocal < clip.fadeIn) env *= tLocal / clip.fadeIn;
+                if (clip.fadeOut > 0 && clip.duration - tLocal < clip.fadeOut) {
+                  env *= Math.max(0, (clip.duration - tLocal) / clip.fadeOut);
+                }
+                const outIdx = (startSample + i) * 2;
+                mixed[outIdx] = Math.max(-1, Math.min(1, mixed[outIdx] + ch0[srcIdx] * env));
+                mixed[outIdx + 1] = Math.max(-1, Math.min(1, mixed[outIdx + 1] + ch1[srcIdx] * env));
+              }
+              hasDecodedAudio = true;
+            } catch {
+              // skip undecodable audio clip
+            }
+            setProgress(Math.min(90, Math.round(((ci + 1) / audioClips.length) * 85)));
+          }
+        } finally {
+          await ctx.close().catch(() => {});
+        }
+      }
+
+      const wavBlob = hasDecodedAudio
+        ? encodeWavBlob(mixed, targetRate, 2)
+        : (() => {
+            const synth = synthesizeSpeechPcmOffline({
+              text: project.title || 'RStudio Audio Mix',
+              voice: AI_VOICE_LIBRARY[0],
+              speed: 1,
+              pitchSemitones: 0,
+              emotion: 'Neutral',
+              sampleRate: targetRate,
+              channels: 2,
+              voiceEnhance: true,
+              noiseReduce: true,
+              fadeIn: 0.05,
+              fadeOut: 0.2,
+              voiceChanger: 'none',
+            });
+            return encodeWavBlob(synth.samples, targetRate, 2);
+          })();
+
       setProgress(100);
       setDownloadUrl(URL.createObjectURL(wavBlob));
       setIsExporting(false);
@@ -70,39 +127,82 @@ export const ExportModal: React.FC<ExportModalProps> = ({ project, mediaMap, t, 
     }
 
     const mediaElements = new Map<string, HTMLImageElement | HTMLVideoElement>();
+    const loadPromises: Promise<void>[] = [];
     mediaMap.forEach((asset, id) => {
       if (!asset.objectUrl) return;
       if (asset.kind === 'photo') {
         const img = new Image();
+        loadPromises.push(
+          new Promise<void>((res) => {
+            img.onload = () => res();
+            img.onerror = () => res();
+            setTimeout(res, 1200);
+          })
+        );
         img.src = asset.objectUrl;
         mediaElements.set(id, img);
+      } else if (asset.kind === 'video') {
+        const vid = document.createElement('video');
+        vid.muted = true;
+        vid.playsInline = true;
+        vid.preload = 'auto';
+        loadPromises.push(
+          new Promise<void>((res) => {
+            vid.onloadeddata = () => res();
+            vid.onerror = () => res();
+            setTimeout(res, 1500);
+          })
+        );
+        vid.src = asset.objectUrl;
+        mediaElements.set(id, vid);
       }
     });
+    await Promise.all(loadPromises);
 
-    // Use MediaRecorder on canvas stream if available, otherwise fast frame capture
     const supportsRecorder =
       typeof MediaRecorder !== 'undefined' && typeof canvas.captureStream === 'function';
 
     if (supportsRecorder) {
       try {
         const stream = canvas.captureStream(Math.min(30, fps));
-        const mimeType = MediaRecorder.isTypeSupported('video/webm;codecs=vp9')
-          ? 'video/webm;codecs=vp9'
-          : 'video/webm';
-        const recorder = new MediaRecorder(stream, { mimeType });
+        const candidateTypes = [
+          'video/webm;codecs=vp9',
+          'video/webm;codecs=vp8',
+          'video/webm',
+          'video/mp4',
+        ];
+        const mimeType = candidateTypes.find((type) => MediaRecorder.isTypeSupported(type));
+        const recorder = mimeType ? new MediaRecorder(stream, { mimeType }) : new MediaRecorder(stream);
         const chunks: BlobPart[] = [];
         recorder.ondataavailable = (ev) => {
           if (ev.data.size > 0) chunks.push(ev.data);
         };
 
         const donePromise = new Promise<Blob>((resolve) => {
-          recorder.onstop = () => resolve(new Blob(chunks, { type: mimeType }));
+          recorder.onstop = () => resolve(new Blob(chunks, { type: mimeType || 'video/webm' }));
         });
 
         recorder.start();
         const totalSteps = Math.min(45, Math.max(12, Math.round(duration * 6)));
         for (let i = 0; i <= totalSteps; i++) {
           const tPos = (i / totalSteps) * duration;
+          // Seek active video elements cleanly to tPos
+          for (const clip of project.clips) {
+            if ((clip.type === 'video' || clip.type === 'overlay') && clip.mediaId) {
+              const vid = mediaElements.get(clip.mediaId);
+              if (vid instanceof HTMLVideoElement && tPos >= clip.startTime && tPos <= clip.startTime + clip.duration) {
+                const targetT = Math.max(0, clip.inPoint + (tPos - clip.startTime) * clip.speed.rate);
+                if (Math.abs(vid.currentTime - targetT) > 0.08) {
+                  await new Promise<void>((res) => {
+                    vid.onseeked = () => res();
+                    vid.currentTime = targetT;
+                    setTimeout(res, 120);
+                  });
+                }
+              }
+            }
+          }
+
           renderProjectFrame(ctx, canvas.width, canvas.height, {
             project,
             playhead: tPos,

@@ -159,7 +159,7 @@ export const TextToAiSheet: React.FC<TextToAiSheetProps> = ({
     const { url, voice } = runSynthesize();
     const a = document.createElement('a');
     a.href = url;
-    a.download = `cutcraft_tts_${voice.id}.wav`;
+    a.download = `rstudio_tts_${voice.id}.wav`;
     a.click();
   };
 

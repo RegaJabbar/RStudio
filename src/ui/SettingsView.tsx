@@ -2,6 +2,7 @@ import React from 'react';
 import { Globe, Moon, ShieldCheck, Smartphone, Sun, Info } from 'lucide-react';
 import type { AppLanguage, AppSettings, AppTheme } from '../models/types';
 import type { TranslationDict } from '../i18n/translations';
+import { PWAInstallButton } from './PWAInstallButton';
 
 interface SettingsViewProps {
   settings: AppSettings;
@@ -165,6 +166,9 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ settings, t, onUpdat
               <p className="mt-1 text-xs font-medium text-cyan-600 dark:text-cyan-400">
                 {t.settings.freeForYou}
               </p>
+              <div className="mt-4 w-full">
+                <PWAInstallButton />
+              </div>
             </div>
           </div>
         </section>

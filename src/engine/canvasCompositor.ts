@@ -154,22 +154,20 @@ export function renderProjectFrame(
         ctx.clip();
       }
 
-      if (clip.cutout.enabled) {
-        // Smart subject oval/rounded-portrait mask or chroma key cutout
-        ctx.beginPath();
-        if (clip.cutout.mode === 'smart') {
-          ctx.ellipse(0, 0, boxW * 0.36, boxH * 0.42, 0, 0, Math.PI * 2);
-        } else {
-          ctx.roundRect(-boxW * 0.44, -boxH * 0.44, boxW * 0.88, boxH * 0.88, 18);
-        }
-        ctx.clip();
-      }
-
       const mediaEl = clip.mediaId ? mediaElements.get(clip.mediaId) : undefined;
-      if (mediaEl) {
-        drawMediaCover(ctx, mediaEl, -boxW / 2, -boxH / 2, boxW, boxH);
+      if (clip.cutout.enabled && clip.cutout.mode === 'chroma') {
+        drawWithChromaKey(ctx, clip, localTime, mediaEl, -boxW / 2, -boxH / 2, boxW, boxH);
       } else {
-        drawSyntheticFootage(ctx, clip, localTime, -boxW / 2, -boxH / 2, boxW, boxH);
+        if (clip.cutout.enabled && clip.cutout.mode === 'smart') {
+          ctx.beginPath();
+          ctx.ellipse(0, 0, boxW * 0.36, boxH * 0.42, 0, 0, Math.PI * 2);
+          ctx.clip();
+        }
+        if (mediaEl) {
+          drawMediaCover(ctx, mediaEl, -boxW / 2, -boxH / 2, boxW, boxH);
+        } else {
+          drawSyntheticFootage(ctx, clip, localTime, -boxW / 2, -boxH / 2, boxW, boxH);
+        }
       }
 
       if (filterPreset?.tint) {
@@ -281,6 +279,85 @@ export function renderProjectFrame(
   }
 
   ctx.restore();
+}
+
+let chromaScratchCanvas: HTMLCanvasElement | null = null;
+
+function parseHexColor(hex: string): [number, number, number] {
+  const clean = hex.replace('#', '');
+  if (clean.length === 3) {
+    return [
+      parseInt(clean[0] + clean[0], 16) || 0,
+      parseInt(clean[1] + clean[1], 16) || 255,
+      parseInt(clean[2] + clean[2], 16) || 0,
+    ];
+  }
+  const full = clean.padEnd(6, '0');
+  return [
+    parseInt(full.slice(0, 2), 16) || 0,
+    parseInt(full.slice(2, 4), 16) || 0,
+    parseInt(full.slice(4, 6), 16) || 0,
+  ];
+}
+
+function drawWithChromaKey(
+  ctx: CanvasRenderingContext2D,
+  clip: Clip,
+  localTime: number,
+  mediaEl: HTMLImageElement | HTMLVideoElement | undefined,
+  x: number,
+  y: number,
+  w: number,
+  h: number
+): void {
+  const cw = Math.max(1, Math.round(w));
+  const ch = Math.max(1, Math.round(h));
+  if (!chromaScratchCanvas && typeof document !== 'undefined') {
+    chromaScratchCanvas = document.createElement('canvas');
+  }
+  if (!chromaScratchCanvas) {
+    if (mediaEl) drawMediaCover(ctx, mediaEl, x, y, w, h);
+    else drawSyntheticFootage(ctx, clip, localTime, x, y, w, h);
+    return;
+  }
+
+  chromaScratchCanvas.width = cw;
+  chromaScratchCanvas.height = ch;
+  const sctx = chromaScratchCanvas.getContext('2d', { willReadFrequently: true });
+  if (!sctx) return;
+
+  sctx.clearRect(0, 0, cw, ch);
+  if (mediaEl) {
+    drawMediaCover(sctx, mediaEl, 0, 0, cw, ch);
+  } else {
+    drawSyntheticFootage(sctx, clip, localTime, 0, 0, cw, ch);
+  }
+
+  try {
+    const img = sctx.getImageData(0, 0, cw, ch);
+    const data = img.data;
+    const [kr, kg, kb] = parseHexColor(clip.cutout.chromaColor || '#00FF00');
+    const threshold = (clip.cutout.tolerance / 100) * 260;
+    const feather = Math.max(10, clip.cutout.edgeFeather * 6);
+
+    for (let i = 0; i < data.length; i += 4) {
+      const dr = data[i] - kr;
+      const dg = data[i + 1] - kg;
+      const db = data[i + 2] - kb;
+      const dist = Math.sqrt(dr * dr + dg * dg + db * db);
+      if (dist < threshold) {
+        data[i + 3] = 0;
+      } else if (dist < threshold + feather) {
+        const factor = (dist - threshold) / feather;
+        data[i + 3] = Math.round(data[i + 3] * factor);
+      }
+    }
+    sctx.putImageData(img, 0, 0);
+  } catch {
+    // fallback if canvas cannot read pixels
+  }
+
+  ctx.drawImage(chromaScratchCanvas, x, y, w, h);
 }
 
 function drawMediaCover(

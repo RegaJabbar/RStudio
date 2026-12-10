@@ -1,6 +1,6 @@
 import React from 'react';
 import { Activity, Sparkles, Upload, X } from 'lucide-react';
-import type { AspectRatio, BlendMode, Clip, Project, SpeedCurvePreset, VoiceChangerPreset } from '../models/types';
+import type { AspectRatio, BlendMode, Clip, MediaAsset, Project, SpeedCurvePreset, VoiceChangerPreset } from '../models/types';
 import { FILTER_PRESETS } from '../engine/canvasCompositor';
 import { createDefaultClip, detectBeatMarkers } from '../engine/timelineEngine';
 
@@ -24,6 +24,7 @@ export type ActivePanelKind =
 interface ClipInspectorSheetsProps {
   panel: ActivePanelKind;
   project: Project;
+  mediaMap: Map<string, MediaAsset>;
   selectedClip: Clip | null;
   playhead: number;
   onClose: () => void;
@@ -46,6 +47,7 @@ const SPEED_CURVES: Array<{ id: SpeedCurvePreset; label: string; points: Array<{
 export const ClipInspectorSheets: React.FC<ClipInspectorSheetsProps> = ({
   panel,
   project,
+  mediaMap,
   selectedClip,
   playhead,
   onClose,
@@ -265,9 +267,13 @@ export const ClipInspectorSheets: React.FC<ClipInspectorSheetsProps> = ({
                       ? selectedClip
                       : project.clips.find((c) => c.type === 'audio');
                   if (!audioClip) return;
-                  const wave = Array.from({ length: 48 }, (_, i) =>
-                    Number((0.2 + 0.78 * Math.abs(Math.sin(i * 0.55))).toFixed(2))
-                  );
+                  const realWave = audioClip.mediaId ? mediaMap.get(audioClip.mediaId)?.waveform : undefined;
+                  const wave =
+                    realWave && realWave.length >= 4
+                      ? realWave
+                      : Array.from({ length: 48 }, (_, i) =>
+                          Number((0.2 + 0.78 * Math.abs(Math.sin(i * 0.55))).toFixed(2))
+                        );
                   const markers = detectBeatMarkers(wave, audioClip.duration);
                   onUpdateClip(audioClip.id, { beatMarkers: markers });
                 }}
