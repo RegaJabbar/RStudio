@@ -56,33 +56,24 @@ jobs:
       - name: Sync Capacitor Android project
         run: npx cap sync android
 
-      - name: Prepare Release Signing Keystore
+      - name: Prepare Consistent Signing Keystore
         env:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
-          KS_FILE="$RUNNER_TEMP/rstudio-release.jks"
           if [ -n "$KEYSTORE_BASE64" ]; then
+            KS_FILE="$RUNNER_TEMP/rstudio-release.jks"
             echo "$KEYSTORE_BASE64" | base64 -d > "$KS_FILE"
             echo "ANDROID_KEYSTORE_PATH=$KS_FILE" >> "$GITHUB_ENV"
             echo "ANDROID_KEYSTORE_PASSWORD=$KEYSTORE_PASSWORD" >> "$GITHUB_ENV"
             echo "ANDROID_KEY_ALIAS=${KEY_ALIAS:-rstudio}" >> "$GITHUB_ENV"
             echo "ANDROID_KEY_PASSWORD=${KEY_PASSWORD:-$KEYSTORE_PASSWORD}" >> "$GITHUB_ENV"
+            echo "Using repository secret keystore for both Release and Debug builds."
           else
-            RAND_PASS="$(openssl rand -hex 16)"
-            echo "::add-mask::$RAND_PASS"
-            keytool -genkeypair -v \
-              -keystore "$KS_FILE" \
-              -alias rstudio \
-              -keyalg RSA -keysize 2048 -validity 10000 \
-              -storepass "$RAND_PASS" -keypass "$RAND_PASS" \
-              -dname "CN=RStudio, OU=Mobile, O=Rega Jabbar, L=Erbil, S=KRG, C=IQ"
-            echo "ANDROID_KEYSTORE_PATH=$KS_FILE" >> "$GITHUB_ENV"
-            echo "ANDROID_KEYSTORE_PASSWORD=$RAND_PASS" >> "$GITHUB_ENV"
-            echo "ANDROID_KEY_ALIAS=rstudio" >> "$GITHUB_ENV"
-            echo "ANDROID_KEY_PASSWORD=$RAND_PASS" >> "$GITHUB_ENV"
+            echo "Using persistent repository keystore (android/app/rstudio-shared.p12) so updates never conflict."
+            keytool -list -keystore android/app/rstudio-shared.p12 -storetype PKCS12 -storepass rstudio_offline_key
           fi
 
       - name: Build Debug APK
@@ -95,10 +86,18 @@ jobs:
         working-directory: android
         run: ./gradlew assembleRelease --no-daemon
 
-      - name: Verify Signed Release APK
+      - name: Verify Signed APKs & Signature Consistency
         run: |
           APKSIGNER="${ANDROID_HOME:-/usr/local/lib/android/sdk}/build-tools/35.0.0/apksigner"
-          "$APKSIGNER" verify --verbose android/app/build/outputs/apk/release/app-release.apk
+          "$APKSIGNER" verify --verbose --print-certs android/app/build/outputs/apk/release/app-release.apk
+          "$APKSIGNER" verify --verbose --print-certs android/app/build/outputs/apk/debug/app-debug.apk
+          REL_SHA=$("$APKSIGNER" verify --print-certs android/app/build/outputs/apk/release/app-release.apk | grep "Signer #1 certificate SHA-256 digest")
+          DBG_SHA=$("$APKSIGNER" verify --print-certs android/app/build/outputs/apk/debug/app-debug.apk | grep "Signer #1 certificate SHA-256 digest")
+          if [ "$REL_SHA" != "$DBG_SHA" ]; then
+            echo "ERROR: Release and Debug APK signing certificates do not match!"
+            exit 1
+          fi
+          echo "Verified matching APK signing certificate: $REL_SHA"
 
       - name: Upload Signed Release APK
         uses: actions/upload-artifact@v4

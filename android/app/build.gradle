@@ -1,5 +1,17 @@
 apply plugin: 'com.android.application'
 
+def envVersionCode = System.getenv("ANDROID_VERSION_CODE")
+def envRunNumber = System.getenv("GITHUB_RUN_NUMBER")
+def computedVersionCode = (envVersionCode != null && envVersionCode.isInteger())
+        ? envVersionCode.toInteger()
+        : ((envRunNumber != null && envRunNumber.isInteger())
+            ? (100 + envRunNumber.toInteger())
+            : 100)
+
+def customKeystorePath = System.getenv("ANDROID_KEYSTORE_PATH")
+def hasCustomKeystore = customKeystorePath != null && !customKeystorePath.trim().isEmpty()
+def sharedKeystoreFile = file('rstudio-shared.p12')
+
 android {
     namespace "com.regajabbar.rstudio"
     compileSdk rootProject.ext.compileSdkVersion
@@ -7,7 +19,7 @@ android {
         applicationId "com.regajabbar.rstudio"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 2
+        versionCode computedVersionCode
         versionName "0.2.0"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
@@ -17,21 +29,41 @@ android {
         }
     }
     signingConfigs {
-        release {
-            def ksPath = System.getenv("ANDROID_KEYSTORE_PATH")
-            if (ksPath) {
-                storeFile file(ksPath)
+        debug {
+            if (hasCustomKeystore) {
+                storeFile file(customKeystorePath)
                 storePassword System.getenv("ANDROID_KEYSTORE_PASSWORD")
-                keyAlias System.getenv("ANDROID_KEY_ALIAS")
-                keyPassword System.getenv("ANDROID_KEY_PASSWORD")
+                keyAlias System.getenv("ANDROID_KEY_ALIAS") ?: "rstudio"
+                keyPassword System.getenv("ANDROID_KEY_PASSWORD") ?: System.getenv("ANDROID_KEYSTORE_PASSWORD")
+            } else {
+                storeFile sharedKeystoreFile
+                storeType 'PKCS12'
+                storePassword 'rstudio_offline_key'
+                keyAlias 'rstudio'
+                keyPassword 'rstudio_offline_key'
+            }
+        }
+        release {
+            if (hasCustomKeystore) {
+                storeFile file(customKeystorePath)
+                storePassword System.getenv("ANDROID_KEYSTORE_PASSWORD")
+                keyAlias System.getenv("ANDROID_KEY_ALIAS") ?: "rstudio"
+                keyPassword System.getenv("ANDROID_KEY_PASSWORD") ?: System.getenv("ANDROID_KEYSTORE_PASSWORD")
+            } else {
+                storeFile sharedKeystoreFile
+                storeType 'PKCS12'
+                storePassword 'rstudio_offline_key'
+                keyAlias 'rstudio'
+                keyPassword 'rstudio_offline_key'
             }
         }
     }
     buildTypes {
+        debug {
+            signingConfig signingConfigs.debug
+        }
         release {
-            if (System.getenv("ANDROID_KEYSTORE_PATH")) {
-                signingConfig signingConfigs.release
-            }
+            signingConfig signingConfigs.release
             minifyEnabled false
             proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
         }
