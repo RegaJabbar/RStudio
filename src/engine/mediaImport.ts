@@ -3,16 +3,17 @@ import { uid } from './timelineEngine';
 
 export async function importDeviceMediaFile(file: File): Promise<MediaAsset> {
   const mime = file.type || '';
+  const lowerName = file.name.toLowerCase();
   const id = uid('media');
   const objectUrl = URL.createObjectURL(file);
 
-  if (mime.startsWith('image/')) {
+  if (mime.startsWith('image/') || /\.(jpg|jpeg|png|webp|gif|heic)$/i.test(lowerName)) {
     const thumb = await createImageThumbnail(objectUrl);
     return {
       id,
       name: file.name,
       kind: 'photo',
-      mimeType: mime,
+      mimeType: mime || 'image/jpeg',
       duration: 5,
       thumbnails: [thumb],
       blob: file,
@@ -20,7 +21,7 @@ export async function importDeviceMediaFile(file: File): Promise<MediaAsset> {
     };
   }
 
-  if (mime.startsWith('audio/')) {
+  if (mime.startsWith('audio/') || /\.(mp3|wav|m4a|aac|ogg|flac)$/i.test(lowerName)) {
     const { duration, waveform } = await extractAudioWaveform(file);
     return {
       id,
@@ -83,9 +84,10 @@ function extractVideoMetadata(url: string): Promise<{ duration: number; thumbnai
       resolve(res);
     };
 
-    const guardTimer = setTimeout(() => finish({ duration: 6, thumbnails: [] }), 4500);
+    const guardTimer = setTimeout(() => finish({ duration: 6, thumbnails: [] }), 12000);
 
     video.onloadedmetadata = async () => {
+      clearTimeout(guardTimer);
       const duration = Number.isFinite(video.duration) && video.duration > 0 ? Number(video.duration.toFixed(2)) : 6;
       const thumbnails: string[] = [];
       try {
@@ -159,6 +161,13 @@ async function extractAudioWaveform(file: File): Promise<{ duration: number; wav
 }
 
 export async function importCustomFontFile(file: File): Promise<CustomFontAsset> {
+  const lower = file.name.toLowerCase();
+  const isFontExt = /\.(ttf|otf|woff2?|eot)$/i.test(lower);
+  const isFontMime = file.type.startsWith('font/') || file.type.includes('font');
+  if (!isFontExt && !isFontMime) {
+    throw new Error('Please choose a valid font file (.ttf, .otf, .woff, or .woff2)');
+  }
+
   const familyBase = file.name.replace(/\.(ttf|otf|woff2?|eot)$/i, '').replace(/[^a-zA-Z0-9_-]/g, '');
   const family = `Custom_${familyBase || 'Font'}_${Date.now().toString(36).slice(-3)}`;
   const dataUrl = await new Promise<string>((resolve, reject) => {

@@ -11,6 +11,7 @@ import {
   Film,
   Gauge,
   ImagePlus,
+  Languages,
   Layers,
   Maximize2,
   Mic,
@@ -60,10 +61,12 @@ import { storeMediaAsset } from '../engine/storage';
 import { InteractiveCanvas } from './InteractiveCanvas';
 import { MultiTrackTimeline } from './MultiTrackTimeline';
 import { TextStudioSheet } from './TextStudioSheet';
+import { AutoTranslateSheet } from './AutoTranslateSheet';
 import { AnimationStudioSheet } from './AnimationStudioSheet';
 import { TextToAiSheet } from './TextToAiSheet';
 import { ClipInspectorSheets, type ActivePanelKind } from './ClipInspectorSheets';
 import { ExportModal } from './ExportModal';
+import { createDefaultTextStyle } from '../engine/timelineEngine';
 
 interface EditorWorkspaceProps {
   project: Project;
@@ -76,12 +79,14 @@ interface EditorWorkspaceProps {
   onExitToProjects: () => void;
   onAddMediaAssets: (assets: MediaAsset[]) => void;
   onAddCustomFont: (font: CustomFontAsset) => void;
+  onDeleteCustomFont: (fontId: string) => void;
   onSaveTextPreset: (preset: CustomTextPreset) => void;
 }
 
 type StudioSheet =
   | { kind: 'none' }
   | { kind: 'text' }
+  | { kind: 'autoTranslate' }
   | { kind: 'animation' }
   | { kind: 'textToAi'; initialText?: string }
   | { kind: 'inspector'; panel: ActivePanelKind };
@@ -97,6 +102,7 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
   onExitToProjects,
   onAddMediaAssets,
   onAddCustomFont,
+  onDeleteCustomFont,
   onSaveTextPreset,
 }) => {
   const [past, setPast] = useState<Project[]>([]);
@@ -296,7 +302,7 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
             ? 'track_overlay'
             : 'track_video';
 
-      const dur = Math.max(1.5, Math.min(30, asset.duration || 5));
+      const dur = Math.max(0.5, Number((asset.duration || 5).toFixed(2)));
       newClips.push(
         createDefaultClip({
           trackId,
@@ -517,6 +523,13 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
           setSelectedClipId(clipId);
           setActiveSheet({ kind: 'text' });
         }}
+        onBumpTextSize={(clipId, delta) => {
+          const target = projectRef.current.clips.find((c) => c.id === clipId);
+          if (!target || target.type !== 'text') return;
+          const baseStyle = target.textStyle || createDefaultTextStyle();
+          const nextSize = Math.max(14, Math.min(110, (baseStyle.fontSize || 42) + delta));
+          handleUpdateClip(clipId, { textStyle: { ...baseStyle, fontSize: nextSize } }, true);
+        }}
         onDuplicateClip={handleDuplicateSelected}
         onDeleteClip={handleDeleteSelected}
       />
@@ -621,15 +634,32 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
           t={t}
           playhead={playhead}
           selectedTextClip={selectedClip?.type === 'text' ? selectedClip : null}
+          textClips={project.clips.filter((c) => c.type === 'text')}
           projectDuration={totalDuration}
           customFonts={customFonts}
           customPresets={customPresets}
           onClose={() => setActiveSheet({ kind: 'none' })}
+          onSelectClip={setSelectedClipId}
           onAddClips={handleAddClips}
           onUpdateClip={handleUpdateClip}
+          onDeleteClip={handleDeleteSelected}
           onAddCustomFont={onAddCustomFont}
+          onDeleteCustomFont={onDeleteCustomFont}
           onSavePreset={onSaveTextPreset}
           onOpenTtsWithText={(txt) => setActiveSheet({ kind: 'textToAi', initialText: txt })}
+          onShowToast={showToast}
+        />
+      )}
+
+      {activeSheet.kind === 'autoTranslate' && (
+        <AutoTranslateSheet
+          project={project}
+          mediaMap={mediaMap}
+          selectedClip={selectedClip}
+          customFonts={customFonts}
+          onClose={() => setActiveSheet({ kind: 'none' })}
+          onAddClips={handleAddClips}
+          onShowToast={showToast}
         />
       )}
 
@@ -702,6 +732,16 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
               active={activeSheet.kind === 'text'}
               onClick={() => setActiveSheet({ kind: 'text' })}
             />
+            {(selectedClip.type === 'video' ||
+              selectedClip.type === 'audio' ||
+              selectedClip.type === 'overlay') && (
+              <DockButton
+                icon={Languages}
+                label={t.dock.autoTranslate}
+                active={activeSheet.kind === 'autoTranslate'}
+                onClick={() => setActiveSheet({ kind: 'autoTranslate' })}
+              />
+            )}
             <DockButton
               icon={Copy}
               label="Duplicate"
@@ -780,6 +820,12 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
               label={t.dock.text}
               active={activeSheet.kind === 'text'}
               onClick={() => setActiveSheet({ kind: 'text' })}
+            />
+            <DockButton
+              icon={Languages}
+              label={t.dock.autoTranslate}
+              active={activeSheet.kind === 'autoTranslate'}
+              onClick={() => setActiveSheet({ kind: 'autoTranslate' })}
             />
             <DockButton
               icon={Mic}

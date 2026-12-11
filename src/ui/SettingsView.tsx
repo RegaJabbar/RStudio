@@ -1,5 +1,5 @@
 import React from 'react';
-import { Globe, Info, Moon, ShieldCheck, Smartphone, Sun } from 'lucide-react';
+import { Globe, Info, Moon, ShieldCheck, Sun } from 'lucide-react';
 import type { AppLanguage, AppSettings, AppTheme } from '../models/types';
 import type { TranslationDict } from '../i18n/translations';
 import { PWAInstallButton } from './PWAInstallButton';
@@ -104,38 +104,13 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ settings, t, onUpdat
               {t.settings.engineSection}
             </h2>
           </div>
-          <div className="mb-4 rounded-xl border border-zinc-200 bg-zinc-50 p-3.5 dark:border-zinc-800 dark:bg-[#09090B]">
+          <div className="rounded-xl border border-zinc-200 bg-zinc-50 p-3.5 dark:border-zinc-800 dark:bg-[#09090B]">
             <p className="text-xs font-semibold text-zinc-900 dark:text-zinc-100">
               {t.settings.offlineEngineStatus}
             </p>
             <p className="mt-1 text-xs leading-relaxed text-zinc-600 dark:text-zinc-400">
               {t.settings.offlineEngineDesc}
             </p>
-          </div>
-
-          <div className="space-y-3">
-            <label className="flex min-h-[44px] cursor-pointer items-center justify-between gap-3">
-              <span className="flex items-center gap-2 text-sm text-zinc-800 dark:text-zinc-200">
-                <Smartphone className="h-4 w-4 text-zinc-500" />
-                {t.settings.haptics}
-              </span>
-              <input
-                type="checkbox"
-                checked={settings.hapticsEnabled}
-                onChange={(e) => onUpdateSettings({ hapticsEnabled: e.target.checked })}
-                className="h-5 w-5 accent-cyan-500"
-              />
-            </label>
-
-            <label className="flex min-h-[44px] cursor-pointer items-center justify-between gap-3">
-              <span className="text-sm text-zinc-800 dark:text-zinc-200">{t.settings.autoSave}</span>
-              <input
-                type="checkbox"
-                checked={settings.autoSaveDrafts}
-                onChange={(e) => onUpdateSettings({ autoSaveDrafts: e.target.checked })}
-                className="h-5 w-5 accent-cyan-500"
-              />
-            </label>
           </div>
         </section>
 

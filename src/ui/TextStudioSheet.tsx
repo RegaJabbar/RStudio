@@ -1,16 +1,21 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
+  AlignCenter,
+  AlignLeft,
+  AlignRight,
+  Bold,
   BookmarkPlus,
   Captions,
   Check,
+  Italic,
   Languages,
   Mic,
   Music,
   Plus,
   Sparkles,
+  Trash2,
   Type,
   Upload,
-  X,
 } from 'lucide-react';
 import type {
   BlendMode,
@@ -36,15 +41,20 @@ interface TextStudioSheetProps {
   t: TranslationDict;
   playhead: number;
   selectedTextClip: Clip | null;
+  textClips: Clip[];
   projectDuration: number;
   customFonts: CustomFontAsset[];
   customPresets: CustomTextPreset[];
   onClose: () => void;
+  onSelectClip: (clipId: string) => void;
   onAddClips: (clips: Clip[]) => void;
   onUpdateClip: (clipId: string, patch: Partial<Clip>, recordHistory?: boolean) => void;
+  onDeleteClip: (clipId: string) => void;
   onAddCustomFont: (font: CustomFontAsset) => void;
+  onDeleteCustomFont: (fontId: string) => void;
   onSavePreset: (preset: CustomTextPreset) => void;
   onOpenTtsWithText: (text: string) => void;
+  onShowToast?: (msg: string) => void;
 }
 
 const TEXT_TEMPLATES: Array<{
@@ -118,31 +128,45 @@ export const TextStudioSheet: React.FC<TextStudioSheetProps> = ({
   t,
   playhead,
   selectedTextClip,
+  textClips,
   projectDuration,
   customFonts,
   customPresets,
   onClose,
+  onSelectClip,
   onAddClips,
   onUpdateClip,
+  onDeleteClip,
   onAddCustomFont,
+  onDeleteCustomFont,
   onSavePreset,
   onOpenTtsWithText,
+  onShowToast,
 }) => {
   const [subTab, setSubTab] = useState<
-    'add' | 'templates' | 'captions' | 'style' | 'anim' | 'fonts'
+    'add' | 'style' | 'templates' | 'captions' | 'anim' | 'fonts'
   >('add');
 
-  const [newText, setNewText] = useState('Tap to Edit Text');
+  const [newText, setNewText] = useState('');
   const [captionInput, setCaptionInput] = useState('');
   const [bilingualTarget, setBilingualTarget] = useState<'none' | 'ar' | 'ckb' | 'es' | 'fr' | 'tr'>('ar');
   const [presetName, setPresetName] = useState('');
+  const [fontStatus, setFontStatus] = useState<{ kind: 'ok' | 'err'; msg: string } | null>(null);
   const fontFileInputRef = useRef<HTMLInputElement | null>(null);
+  const editTextareaRef = useRef<HTMLTextAreaElement | null>(null);
 
   useEffect(() => {
     if (!selectedTextClip && (subTab === 'style' || subTab === 'anim')) {
       setSubTab('add');
     }
   }, [selectedTextClip, subTab]);
+
+  // Auto-focus live text editor when opening or selecting a text layer
+  useEffect(() => {
+    if (selectedTextClip && subTab === 'add' && editTextareaRef.current) {
+      editTextareaRef.current.focus();
+    }
+  }, [selectedTextClip?.id, subTab]);
 
   const style = selectedTextClip?.textStyle || createDefaultTextStyle();
 
@@ -159,7 +183,7 @@ export const TextStudioSheet: React.FC<TextStudioSheetProps> = ({
     posY = 0,
     inId?: string
   ) => {
-    const clean = rawText.trim() || 'New Title';
+    const clean = rawText.trim() || 'Tap to Edit Text';
     const clip = createDefaultClip({
       trackId: 'track_text',
       type: 'text',
@@ -173,6 +197,7 @@ export const TextStudioSheet: React.FC<TextStudioSheetProps> = ({
       captionsWords: buildWordTimings(clean, 3.5),
     });
     onAddClips([clip]);
+    setNewText('');
   };
 
   const handleApplyTemplate = (tpl: (typeof TEXT_TEMPLATES)[number]) => {
@@ -210,28 +235,56 @@ export const TextStudioSheet: React.FC<TextStudioSheetProps> = ({
   };
 
   const handleFontUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    const asset = await importCustomFontFile(file);
-    onAddCustomFont(asset);
-    if (selectedTextClip) {
-      updateStyle({ fontFamily: asset.family });
+    const files = Array.from(e.target.files || []);
+    e.target.value = '';
+    if (files.length === 0) return;
+
+    try {
+      let lastFont: CustomFontAsset | null = null;
+      for (const file of files) {
+        const asset = await importCustomFontFile(file);
+        onAddCustomFont(asset);
+        lastFont = asset;
+      }
+      if (lastFont) {
+        if (selectedTextClip) {
+          updateStyle({ fontFamily: lastFont.family });
+          setFontStatus({ kind: 'ok', msg: `Installed & applied "${lastFont.name}"` });
+        } else {
+          setFontStatus({ kind: 'ok', msg: `Installed "${lastFont.name}" — tap Apply or Add Text` });
+        }
+        onShowToast?.(`Installed font: ${lastFont.name}`);
+      }
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Could not install font file';
+      setFontStatus({ kind: 'err', msg });
+      onShowToast?.(msg);
     }
   };
 
   return (
-    <div className="flex max-h-[44dvh] flex-col border-t border-zinc-200 bg-white dark:border-zinc-800 dark:bg-[#141418]">
+    <div className="flex max-h-[43dvh] shrink-0 flex-col overflow-hidden border-t border-zinc-200 bg-white dark:border-zinc-800 dark:bg-[#141418]">
+      {/* Hidden font file picker shared by inline shortcut & Fonts tab */}
+      <input
+        ref={fontFileInputRef}
+        type="file"
+        multiple
+        accept=".ttf,.otf,.woff,.woff2,font/*,application/font-sfnt,application/x-font-ttf,application/font-woff,*/*"
+        onChange={handleFontUpload}
+        className="hidden"
+      />
+
       {/* Top Sheet Header */}
-      <div className="flex items-center justify-between border-b border-zinc-200 px-3 py-1.5 dark:border-zinc-800">
+      <div className="flex shrink-0 items-center justify-between border-b border-zinc-200 px-3 py-1.5 dark:border-zinc-800">
         <div className="flex items-center gap-1 overflow-x-auto no-scrollbar">
           {(
             [
-              { id: 'add', label: t.textSuite.addText, icon: Plus },
-              { id: 'style', label: t.textSuite.styling, icon: Type },
-              { id: 'templates', label: t.textSuite.templates, icon: Sparkles },
+              { id: 'add', label: selectedTextClip ? 'Edit Text' : t.textSuite.addText, icon: Type },
+              { id: 'style', label: t.textSuite.styling, icon: Sparkles },
+              { id: 'fonts', label: 'Install Fonts', icon: Upload },
+              { id: 'templates', label: t.textSuite.templates, icon: Plus },
               { id: 'captions', label: t.textSuite.autoCaptions, icon: Captions },
               { id: 'anim', label: t.textSuite.animations, icon: Music },
-              { id: 'fonts', label: `${t.textSuite.customFonts} & ${t.textSuite.presets}`, icon: Upload },
             ] as const
           ).map((tab) => {
             const Icon = tab.icon;
@@ -263,62 +316,67 @@ export const TextStudioSheet: React.FC<TextStudioSheetProps> = ({
         </button>
       </div>
 
+      {/* Quick Text Layer Switcher Bar (makes jumping between added texts effortless) */}
+      {textClips.length > 0 && (
+        <div className="flex shrink-0 items-center gap-1.5 overflow-x-auto border-b border-zinc-100 bg-zinc-50/70 px-3 py-1.5 text-[11px] no-scrollbar dark:border-zinc-800/80 dark:bg-[#09090B]/60">
+          <span className="shrink-0 font-semibold text-zinc-500">Layers:</span>
+          {textClips.map((tc, i) => {
+            const isSel = selectedTextClip?.id === tc.id;
+            return (
+              <button
+                key={tc.id}
+                type="button"
+                onClick={() => onSelectClip(tc.id)}
+                className={`max-w-[140px] shrink-0 truncate rounded-lg border px-2 py-0.5 font-semibold transition-colors ${
+                  isSel
+                    ? 'border-cyan-500 bg-cyan-500/15 text-cyan-700 dark:text-cyan-300'
+                    : 'border-zinc-200 bg-white text-zinc-600 hover:border-zinc-400 dark:border-zinc-700 dark:bg-[#141418] dark:text-zinc-300'
+                }`}
+              >
+                {i + 1}. {tc.textContent || tc.name}
+              </button>
+            );
+          })}
+          <button
+            type="button"
+            onClick={() => addNewTextClip(newText || 'New Title')}
+            className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-cyan-600 px-2 py-0.5 font-bold text-white hover:bg-cyan-500 dark:bg-cyan-500 dark:text-zinc-950"
+          >
+            <Plus className="h-3 w-3" />
+            <span>New</span>
+          </button>
+        </div>
+      )}
+
       {/* Scrollable Body */}
-      <div className="flex-1 overflow-y-auto p-3 text-xs">
+      <div className="min-h-0 flex-1 overflow-y-auto p-3 text-xs">
         {subTab === 'add' && (
           <div className="space-y-3">
-            {/* Instant 1-Tap Text Presets */}
-            <div>
-              <p className="mb-1.5 text-[11px] font-semibold text-zinc-500">1-Tap Add Text Layer (Drag freely on screen)</p>
-              <div className="flex flex-wrap gap-1.5">
-                <button
-                  type="button"
-                  onClick={() => addNewTextClip(newText || 'Main Title', { fontSize: 48, fontWeight: 800 }, 0)}
-                  className="inline-flex min-h-[36px] items-center gap-1 rounded-xl bg-cyan-600 px-3 py-1.5 font-semibold text-white hover:bg-cyan-500 dark:bg-cyan-500 dark:text-zinc-950"
-                >
-                  <Plus className="h-3.5 w-3.5" />
-                  <span>+ Add Title</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() =>
-                    addNewTextClip(
-                      'Your subtitle here',
-                      { fontSize: 32, bgOpacity: 0.72, bgColor: '#09090B', strokeWidth: 0 },
-                      0.28
-                    )
-                  }
-                  className="inline-flex min-h-[36px] items-center gap-1 rounded-xl border border-cyan-500/40 bg-cyan-500/10 px-3 py-1.5 font-semibold text-cyan-700 dark:text-cyan-300"
-                >
-                  <Plus className="h-3.5 w-3.5" />
-                  <span>+ Subtitle</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() =>
-                    addNewTextClip(
-                      'NEON HIGHLIGHT',
-                      { fontSize: 42, visualEffect: 'neon', glowIntensity: 18, glowColor: '#06B6D4', color: '#22D3EE' },
-                      0
-                    )
-                  }
-                  className="inline-flex min-h-[36px] items-center gap-1 rounded-xl border border-violet-500/40 bg-violet-500/10 px-3 py-1.5 font-semibold text-violet-700 dark:text-violet-300"
-                >
-                  <Sparkles className="h-3.5 w-3.5" />
-                  <span>+ Neon Tag</span>
-                </button>
-              </div>
-            </div>
-
             {selectedTextClip ? (
               <div className="space-y-2.5 rounded-xl border border-cyan-500/35 bg-cyan-500/5 p-2.5">
-                <div className="flex items-center justify-between">
+                <div className="flex items-center justify-between gap-2">
                   <span className="font-semibold text-cyan-700 dark:text-cyan-300">
-                    Editing Selected Text: {selectedTextClip.name}
+                    Editing: {selectedTextClip.name}
                   </span>
-                  <span className="text-[10px] text-zinc-500">Drag on preview to move anywhere</span>
+                  <div className="flex items-center gap-1.5">
+                    <span className="hidden text-[10px] text-zinc-500 sm:inline">
+                      Drag on preview to move anywhere
+                    </span>
+                    <button
+                      type="button"
+                      aria-label="Delete selected text"
+                      onClick={() => onDeleteClip(selectedTextClip.id)}
+                      className="inline-flex items-center gap-1 rounded-lg border border-rose-500/40 px-2 py-0.5 text-[11px] font-semibold text-rose-500 hover:bg-rose-500/10"
+                    >
+                      <Trash2 className="h-3 w-3" />
+                      <span>Delete</span>
+                    </button>
+                  </div>
                 </div>
+
+                {/* Live Inline Text Editor */}
                 <textarea
+                  ref={editTextareaRef}
                   rows={2}
                   aria-label="Edit selected text content"
                   value={selectedTextClip.textContent || ''}
@@ -329,9 +387,109 @@ export const TextStudioSheet: React.FC<TextStudioSheetProps> = ({
                       captionsWords: buildWordTimings(e.target.value, selectedTextClip.duration),
                     })
                   }
-                  className="w-full rounded-xl border border-zinc-300 bg-white p-2.5 text-sm text-zinc-950 dark:border-zinc-700 dark:bg-[#09090B] dark:text-zinc-100"
+                  placeholder="Type or edit text here..."
+                  className="w-full rounded-xl border border-zinc-300 bg-white p-2.5 text-sm font-medium text-zinc-950 focus:border-cyan-500 focus:outline-none dark:border-zinc-700 dark:bg-[#09090B] dark:text-zinc-100"
                 />
-                {/* Quick Color Swatches + Size */}
+
+                {/* Instant Font + Bold/Italic/Caps + Alignment Row */}
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <select
+                    aria-label="Quick Font Family"
+                    value={style.fontFamily}
+                    onChange={(e) => updateStyle({ fontFamily: e.target.value })}
+                    className="min-h-[34px] max-w-[155px] rounded-lg border border-zinc-300 bg-white px-2 py-1 text-xs font-medium dark:border-zinc-700 dark:bg-[#09090B]"
+                  >
+                    {BUILTIN_FONTS.map((f) => (
+                      <option key={f} value={f}>{f}</option>
+                    ))}
+                    {customFonts.map((cf) => (
+                      <option key={cf.id} value={cf.family}>{cf.name} (Installed)</option>
+                    ))}
+                  </select>
+
+                  <button
+                    type="button"
+                    onClick={() => fontFileInputRef.current?.click()}
+                    className="inline-flex min-h-[34px] items-center gap-1 rounded-lg border border-cyan-500/40 bg-cyan-500/10 px-2.5 py-1 text-[11px] font-semibold text-cyan-700 hover:bg-cyan-500/20 dark:text-cyan-300"
+                  >
+                    <Upload className="h-3 w-3" />
+                    <span>+ Font</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    aria-label="Toggle Bold"
+                    onClick={() => updateStyle({ fontWeight: style.fontWeight >= 700 ? 400 : 800 })}
+                    className={`flex h-[34px] w-[34px] items-center justify-center rounded-lg border ${
+                      style.fontWeight >= 700
+                        ? 'border-cyan-500 bg-cyan-500/20 text-cyan-700 dark:text-cyan-300'
+                        : 'border-zinc-300 bg-white dark:border-zinc-700 dark:bg-[#09090B]'
+                    }`}
+                  >
+                    <Bold className="h-3.5 w-3.5" />
+                  </button>
+
+                  <button
+                    type="button"
+                    aria-label="Toggle Italic"
+                    onClick={() =>
+                      updateStyle({ fontStyle: style.fontStyle === 'italic' ? 'normal' : 'italic' })
+                    }
+                    className={`flex h-[34px] w-[34px] items-center justify-center rounded-lg border ${
+                      style.fontStyle === 'italic'
+                        ? 'border-cyan-500 bg-cyan-500/20 text-cyan-700 dark:text-cyan-300'
+                        : 'border-zinc-300 bg-white dark:border-zinc-700 dark:bg-[#09090B]'
+                    }`}
+                  >
+                    <Italic className="h-3.5 w-3.5" />
+                  </button>
+
+                  <button
+                    type="button"
+                    aria-label="Toggle Uppercase"
+                    onClick={() =>
+                      updateStyle({
+                        textTransform: style.textTransform === 'uppercase' ? 'none' : 'uppercase',
+                      })
+                    }
+                    className={`flex h-[34px] items-center justify-center rounded-lg border px-2 text-[11px] font-bold ${
+                      style.textTransform === 'uppercase'
+                        ? 'border-cyan-500 bg-cyan-500/20 text-cyan-700 dark:text-cyan-300'
+                        : 'border-zinc-300 bg-white dark:border-zinc-700 dark:bg-[#09090B]'
+                    }`}
+                  >
+                    AA
+                  </button>
+
+                  <div className="flex items-center overflow-hidden rounded-lg border border-zinc-300 dark:border-zinc-700">
+                    {(
+                      [
+                        { id: 'left', icon: AlignLeft },
+                        { id: 'center', icon: AlignCenter },
+                        { id: 'right', icon: AlignRight },
+                      ] as const
+                    ).map((al) => {
+                      const AlIcon = al.icon;
+                      return (
+                        <button
+                          key={al.id}
+                          type="button"
+                          aria-label={`Align ${al.id}`}
+                          onClick={() => updateStyle({ alignment: al.id })}
+                          className={`flex h-[32px] w-[30px] items-center justify-center ${
+                            style.alignment === al.id
+                              ? 'bg-cyan-500/20 text-cyan-700 dark:text-cyan-300'
+                              : 'bg-white dark:bg-[#09090B]'
+                          }`}
+                        >
+                          <AlIcon className="h-3.5 w-3.5" />
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* Quick Color Swatches + Custom Color + Size */}
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex items-center gap-1.5">
                     {QUICK_SWATCHES.map((hex) => (
@@ -342,28 +500,54 @@ export const TextStudioSheet: React.FC<TextStudioSheetProps> = ({
                         onClick={() => updateStyle({ color: hex })}
                         style={{ backgroundColor: hex }}
                         className={`h-6 w-6 rounded-full border-2 ${
-                          style.color.toUpperCase() === hex ? 'border-cyan-400 scale-110' : 'border-zinc-400/50'
+                          style.color.toUpperCase() === hex ? 'scale-110 border-cyan-400' : 'border-zinc-400/50'
                         }`}
                       />
                     ))}
+                    <input
+                      type="color"
+                      aria-label="Custom Text Color"
+                      value={style.color}
+                      onChange={(e) => updateStyle({ color: e.target.value })}
+                      className="h-6 w-7 cursor-pointer rounded border border-zinc-400/50 bg-transparent"
+                    />
                   </div>
                   <div className="flex items-center gap-2">
-                    <span className="text-[11px] font-medium">Size {style.fontSize}</span>
+                    <span className="text-[11px] font-semibold">Size {style.fontSize}</span>
                     <input
                       type="range"
-                      min={18}
-                      max={90}
+                      aria-label="Quick Text Size"
+                      min={14}
+                      max={110}
                       value={style.fontSize}
                       onChange={(e) => updateStyle({ fontSize: Number(e.target.value) })}
                       className="w-24 accent-cyan-500"
                     />
                   </div>
                 </div>
-                <div className="flex flex-wrap gap-2">
+
+                {/* Quick Jump Actions */}
+                <div className="flex flex-wrap gap-1.5">
                   <button
                     type="button"
-                    onClick={() => onOpenTtsWithText(selectedTextClip.textContent || newText)}
-                    className="inline-flex min-h-[36px] items-center gap-1.5 rounded-xl border border-violet-500/40 bg-violet-500/10 px-3 py-1.5 font-semibold text-violet-700 dark:text-violet-300"
+                    onClick={() => setSubTab('style')}
+                    className="inline-flex min-h-[34px] items-center gap-1 rounded-xl border border-zinc-300 bg-white px-3 py-1 font-semibold hover:border-cyan-500 dark:border-zinc-700 dark:bg-[#09090B]"
+                  >
+                    <Sparkles className="h-3.5 w-3.5 text-cyan-500" />
+                    <span>Box, Stroke & FX</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setSubTab('fonts')}
+                    className="inline-flex min-h-[34px] items-center gap-1 rounded-xl border border-zinc-300 bg-white px-3 py-1 font-semibold hover:border-cyan-500 dark:border-zinc-700 dark:bg-[#09090B]"
+                  >
+                    <Upload className="h-3.5 w-3.5 text-cyan-500" />
+                    <span>Install Custom Font</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onOpenTtsWithText(selectedTextClip.textContent || '')}
+                    className="inline-flex min-h-[34px] items-center gap-1.5 rounded-xl border border-violet-500/40 bg-violet-500/10 px-3 py-1 font-semibold text-violet-700 dark:text-violet-300"
                   >
                     <Mic className="h-3.5 w-3.5" />
                     {t.textSuite.ttsDirect}
@@ -373,21 +557,21 @@ export const TextStudioSheet: React.FC<TextStudioSheetProps> = ({
             ) : (
               <div className="space-y-2.5">
                 <label className="block font-medium text-zinc-700 dark:text-zinc-300">
-                  Custom Text Content
+                  Type New Text
                   <textarea
                     rows={2}
                     aria-label="New text content"
                     value={newText}
                     onChange={(e) => setNewText(e.target.value)}
-                    placeholder="Type your text here..."
-                    className="mt-1.5 w-full rounded-xl border border-zinc-300 bg-zinc-50 p-2.5 text-sm text-zinc-950 dark:border-zinc-700 dark:bg-[#09090B] dark:text-zinc-100"
+                    placeholder="Type your title or subtitle here..."
+                    className="mt-1.5 w-full rounded-xl border border-zinc-300 bg-zinc-50 p-2.5 text-sm text-zinc-950 focus:border-cyan-500 focus:outline-none dark:border-zinc-700 dark:bg-[#09090B] dark:text-zinc-100"
                   />
                 </label>
 
                 <div className="flex flex-wrap gap-2">
                   <button
                     type="button"
-                    onClick={() => addNewTextClip(newText)}
+                    onClick={() => addNewTextClip(newText || 'Main Title')}
                     className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl bg-cyan-600 px-4 py-2 font-semibold text-white hover:bg-cyan-500 dark:bg-cyan-500 dark:text-zinc-950"
                   >
                     <Plus className="h-4 w-4" />
@@ -395,7 +579,29 @@ export const TextStudioSheet: React.FC<TextStudioSheetProps> = ({
                   </button>
                   <button
                     type="button"
-                    onClick={() => onOpenTtsWithText(newText)}
+                    onClick={() =>
+                      addNewTextClip(
+                        newText || 'Subtitle line',
+                        { fontSize: 32, bgOpacity: 0.72, bgColor: '#09090B', strokeWidth: 0 },
+                        0.28
+                      )
+                    }
+                    className="inline-flex min-h-[40px] items-center gap-1 rounded-xl border border-cyan-500/40 bg-cyan-500/10 px-3.5 py-2 font-semibold text-cyan-700 dark:text-cyan-300"
+                  >
+                    <Plus className="h-4 w-4" />
+                    <span>+ Subtitle</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setSubTab('fonts')}
+                    className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-zinc-300 px-3.5 py-2 font-semibold text-zinc-700 hover:bg-zinc-100 dark:border-zinc-700 dark:text-zinc-200 dark:hover:bg-zinc-800"
+                  >
+                    <Upload className="h-4 w-4 text-cyan-500" />
+                    <span>Install Font</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onOpenTtsWithText(newText || 'Hello from RStudio')}
                     className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-violet-500/40 bg-violet-500/10 px-4 py-2 font-semibold text-violet-700 hover:bg-violet-500/20 dark:text-violet-300"
                   >
                     <Mic className="h-4 w-4" />
@@ -404,6 +610,379 @@ export const TextStudioSheet: React.FC<TextStudioSheetProps> = ({
                 </div>
               </div>
             )}
+
+            {/* Quick 1-tap Presets Row */}
+            <div>
+              <p className="mb-1.5 text-[11px] font-semibold text-zinc-500">Quick Add Preset Styles</p>
+              <div className="flex flex-wrap gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => addNewTextClip('Main Title', { fontSize: 48, fontWeight: 800 }, 0)}
+                  className="inline-flex min-h-[34px] items-center gap-1 rounded-xl border border-zinc-200 bg-zinc-50 px-3 py-1 font-semibold hover:border-cyan-500 dark:border-zinc-800 dark:bg-[#09090B]"
+                >
+                  <Plus className="h-3.5 w-3.5 text-cyan-500" />
+                  <span>+ Big Title</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    addNewTextClip(
+                      'NEON HIGHLIGHT',
+                      { fontSize: 42, visualEffect: 'neon', glowIntensity: 18, glowColor: '#06B6D4', color: '#22D3EE' },
+                      0
+                    )
+                  }
+                  className="inline-flex min-h-[34px] items-center gap-1 rounded-xl border border-violet-500/40 bg-violet-500/10 px-3 py-1 font-semibold text-violet-700 dark:text-violet-300"
+                >
+                  <Sparkles className="h-3.5 w-3.5" />
+                  <span>+ Neon Tag</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {subTab === 'style' && (
+          selectedTextClip ? (
+            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+              {/* Typography, Spacing & Curve */}
+              <div className="space-y-2 rounded-xl border border-zinc-200 p-2.5 dark:border-zinc-800">
+                <div className="flex items-center justify-between gap-2">
+                  <label className="font-semibold">Font Family</label>
+                  <button
+                    type="button"
+                    onClick={() => fontFileInputRef.current?.click()}
+                    className="inline-flex items-center gap-1 rounded-md bg-cyan-500/15 px-2 py-0.5 text-[10px] font-bold text-cyan-700 dark:text-cyan-300"
+                  >
+                    <Upload className="h-3 w-3" />
+                    <span>+ Install Font</span>
+                  </button>
+                </div>
+                <select
+                  aria-label="Style Font Family"
+                  value={style.fontFamily}
+                  onChange={(e) => updateStyle({ fontFamily: e.target.value })}
+                  className="w-full rounded-lg border border-zinc-300 bg-zinc-50 px-2 py-1.5 dark:border-zinc-700 dark:bg-[#222228]"
+                >
+                  {BUILTIN_FONTS.map((f) => (
+                    <option key={f} value={f}>{f}</option>
+                  ))}
+                  {customFonts.map((cf) => (
+                    <option key={cf.id} value={cf.family}>{cf.name} (Custom)</option>
+                  ))}
+                </select>
+                <div className="flex items-center justify-between gap-2">
+                  <span>Size ({style.fontSize}px)</span>
+                  <input
+                    type="range"
+                    min={14}
+                    max={110}
+                    value={style.fontSize}
+                    onChange={(e) => updateStyle({ fontSize: Number(e.target.value) })}
+                    className="w-28 accent-cyan-500"
+                  />
+                </div>
+                <div className="flex items-center justify-between gap-2">
+                  <span>Line Height ({style.lineHeight.toFixed(1)})</span>
+                  <input
+                    type="range"
+                    min={0.9}
+                    max={2.2}
+                    step={0.1}
+                    value={style.lineHeight}
+                    onChange={(e) => updateStyle({ lineHeight: Number(e.target.value) })}
+                    className="w-28 accent-cyan-500"
+                  />
+                </div>
+                <div className="flex items-center justify-between gap-2">
+                  <span>{t.textSuite.curveArc} ({style.curveRadius})</span>
+                  <input
+                    type="range"
+                    min={-80}
+                    max={80}
+                    value={style.curveRadius}
+                    onChange={(e) => updateStyle({ curveRadius: Number(e.target.value) })}
+                    className="w-28 accent-cyan-500"
+                  />
+                </div>
+              </div>
+
+              {/* Colors, Stroke & Visual FX */}
+              <div className="space-y-2 rounded-xl border border-zinc-200 p-2.5 dark:border-zinc-800">
+                <div className="flex items-center justify-between">
+                  <span className="font-semibold">Text Color</span>
+                  <input
+                    type="color"
+                    value={style.color}
+                    onChange={(e) => updateStyle({ color: e.target.value })}
+                    className="h-7 w-10 cursor-pointer rounded border-0 bg-transparent"
+                  />
+                </div>
+                <div className="flex items-center justify-between">
+                  <span>{t.textSuite.stroke} ({style.strokeWidth}px)</span>
+                  <div className="flex items-center gap-1.5">
+                    <input
+                      type="color"
+                      value={style.strokeColor}
+                      onChange={(e) => updateStyle({ strokeColor: e.target.value })}
+                      className="h-6 w-8 cursor-pointer rounded bg-transparent"
+                    />
+                    <input
+                      type="range"
+                      min={0}
+                      max={10}
+                      step={0.5}
+                      value={style.strokeWidth}
+                      onChange={(e) => updateStyle({ strokeWidth: Number(e.target.value) })}
+                      className="w-20 accent-cyan-500"
+                    />
+                  </div>
+                </div>
+                <div className="flex items-center justify-between">
+                  <span>Visual Effect</span>
+                  <select
+                    value={style.visualEffect}
+                    onChange={(e) => updateStyle({ visualEffect: e.target.value as TextVisualEffect })}
+                    className="rounded-lg border border-zinc-300 bg-zinc-50 px-2 py-1 dark:border-zinc-700 dark:bg-[#222228]"
+                  >
+                    <option value="none">Clean</option>
+                    <option value="neon">Neon Glow</option>
+                    <option value="metallic-3d">Metallic 3D</option>
+                    <option value="glitch">RGB Glitch</option>
+                    <option value="retro">Retro Shadow</option>
+                    <option value="outline-reveal">Outline Only</option>
+                  </select>
+                </div>
+                <div className="flex items-center justify-between">
+                  <span>Glow ({style.glowIntensity})</span>
+                  <div className="flex items-center gap-1.5">
+                    <input
+                      type="color"
+                      value={style.glowColor}
+                      onChange={(e) => updateStyle({ glowColor: e.target.value })}
+                      className="h-6 w-8 cursor-pointer rounded bg-transparent"
+                    />
+                    <input
+                      type="range"
+                      min={0}
+                      max={32}
+                      value={style.glowIntensity}
+                      onChange={(e) => updateStyle({ glowIntensity: Number(e.target.value) })}
+                      className="w-20 accent-violet-500"
+                    />
+                  </div>
+                </div>
+              </div>
+
+              {/* Background Box, Corner Radius, Shadow & Blend */}
+              <div className="space-y-2 rounded-xl border border-zinc-200 p-2.5 dark:border-zinc-800">
+                <div className="flex items-center justify-between">
+                  <span className="font-semibold">{t.textSuite.backgroundBox}</span>
+                  <div className="flex items-center gap-1.5">
+                    <input
+                      type="color"
+                      value={style.bgColor}
+                      onChange={(e) => updateStyle({ bgColor: e.target.value })}
+                      className="h-6 w-8 cursor-pointer rounded bg-transparent"
+                    />
+                    <input
+                      type="range"
+                      min={0}
+                      max={1}
+                      step={0.05}
+                      value={style.bgOpacity}
+                      onChange={(e) => updateStyle({ bgOpacity: Number(e.target.value) })}
+                      className="w-20 accent-cyan-500"
+                    />
+                  </div>
+                </div>
+                <div className="flex items-center justify-between">
+                  <span>Box Radius ({style.bgRadius}px)</span>
+                  <input
+                    type="range"
+                    min={0}
+                    max={32}
+                    value={style.bgRadius}
+                    onChange={(e) => updateStyle({ bgRadius: Number(e.target.value) })}
+                    className="w-24 accent-cyan-500"
+                  />
+                </div>
+                <div className="flex items-center justify-between">
+                  <span>Shadow ({Math.round(style.shadowOpacity * 100)}%)</span>
+                  <input
+                    type="range"
+                    min={0}
+                    max={1}
+                    step={0.05}
+                    value={style.shadowOpacity}
+                    onChange={(e) => updateStyle({ shadowOpacity: Number(e.target.value) })}
+                    className="w-24 accent-cyan-500"
+                  />
+                </div>
+                <div className="flex items-center justify-between">
+                  <span>Blend Mode</span>
+                  <select
+                    value={selectedTextClip.blendMode}
+                    onChange={(e) => onUpdateClip(selectedTextClip.id, { blendMode: e.target.value as BlendMode })}
+                    className="rounded-lg border border-zinc-300 bg-zinc-50 px-2 py-1 dark:border-zinc-700 dark:bg-[#222228]"
+                  >
+                    <option value="normal">Normal</option>
+                    <option value="screen">Screen</option>
+                    <option value="overlay">Overlay</option>
+                    <option value="add">Add / Lighten</option>
+                    <option value="multiply">Multiply</option>
+                  </select>
+                </div>
+              </div>
+            </div>
+          ) : (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-dashed border-zinc-300 p-3 dark:border-zinc-700">
+              <p className="text-zinc-500">Add or select a text clip first to customize fonts & styling.</p>
+              <button
+                type="button"
+                onClick={() => addNewTextClip('New Studio Title')}
+                className="inline-flex items-center gap-1 rounded-xl bg-cyan-600 px-3 py-1.5 font-semibold text-white"
+              >
+                <Plus className="h-3.5 w-3.5" />
+                Add Text Now
+              </button>
+            </div>
+          )
+        )}
+
+        {subTab === 'fonts' && (
+          <div className="grid gap-4 sm:grid-cols-2">
+            {/* Custom Font Installer */}
+            <div className="space-y-2.5 rounded-xl border border-zinc-200 p-3 dark:border-zinc-800">
+              <div>
+                <p className="font-bold text-zinc-950 dark:text-zinc-100">Install Your Own Font</p>
+                <p className="text-[11px] text-zinc-500">
+                  Import .TTF, .OTF, .WOFF, or .WOFF2 font files offline from your device storage.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => fontFileInputRef.current?.click()}
+                className="inline-flex min-h-[40px] w-full items-center justify-center gap-2 rounded-xl bg-cyan-600 px-4 py-2 font-bold text-white shadow-sm hover:bg-cyan-500 dark:bg-cyan-500 dark:text-zinc-950"
+              >
+                <Upload className="h-4 w-4" />
+                <span>Install Font (.TTF / .OTF / .WOFF)</span>
+              </button>
+
+              {fontStatus && (
+                <p
+                  className={`rounded-lg px-2.5 py-1.5 text-[11px] font-medium ${
+                    fontStatus.kind === 'ok'
+                      ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-300'
+                      : 'bg-rose-500/15 text-rose-600 dark:text-rose-300'
+                  }`}
+                >
+                  {fontStatus.msg}
+                </p>
+              )}
+
+              <div className="space-y-1.5">
+                {customFonts.length === 0 ? (
+                  <p className="rounded-lg border border-dashed border-zinc-300 p-2.5 text-[11px] text-zinc-500 dark:border-zinc-700">
+                    No custom fonts installed yet. Tap the button above to install your favorite font.
+                  </p>
+                ) : (
+                  customFonts.map((f) => {
+                    const isApplied = selectedTextClip && style.fontFamily === f.family;
+                    return (
+                      <div
+                        key={f.id}
+                        className={`flex items-center justify-between gap-2 rounded-xl border p-2 ${
+                          isApplied
+                            ? 'border-cyan-500 bg-cyan-500/10'
+                            : 'border-zinc-200 bg-zinc-50 dark:border-zinc-800 dark:bg-[#09090B]'
+                        }`}
+                      >
+                        <div className="min-w-0 flex-1">
+                          <p className="truncate font-semibold text-zinc-900 dark:text-zinc-100">
+                            {f.name}
+                          </p>
+                          <p
+                            style={{ fontFamily: `"${f.family}", system-ui, sans-serif` }}
+                            className="truncate text-sm text-zinc-600 dark:text-zinc-300"
+                          >
+                            Abc 123 · سڵاو · مرحبا
+                          </p>
+                        </div>
+                        <div className="flex shrink-0 items-center gap-1">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              if (selectedTextClip) {
+                                updateStyle({ fontFamily: f.family });
+                                setFontStatus({ kind: 'ok', msg: `Applied "${f.name}" to text` });
+                              } else {
+                                addNewTextClip('Custom Font Text', { fontFamily: f.family });
+                                setFontStatus({ kind: 'ok', msg: `Created text with "${f.name}"` });
+                              }
+                            }}
+                            className="rounded-lg bg-cyan-600 px-2.5 py-1 text-[11px] font-bold text-white hover:bg-cyan-500 dark:bg-cyan-500 dark:text-zinc-950"
+                          >
+                            {isApplied ? 'Active' : 'Apply'}
+                          </button>
+                          <button
+                            type="button"
+                            aria-label={`Delete font ${f.name}`}
+                            onClick={() => onDeleteCustomFont(f.id)}
+                            className="flex h-7 w-7 items-center justify-center rounded-lg text-rose-500 hover:bg-rose-500/15"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })
+                )}
+              </div>
+            </div>
+
+            {/* Saved Presets */}
+            <div className="space-y-2 rounded-xl border border-zinc-200 p-3 dark:border-zinc-800">
+              <p className="font-semibold">{t.textSuite.presets}</p>
+              <div className="flex gap-1.5">
+                <input
+                  type="text"
+                  value={presetName}
+                  onChange={(e) => setPresetName(e.target.value)}
+                  placeholder="Preset name..."
+                  className="w-0 min-w-0 flex-1 rounded-lg border border-zinc-300 bg-zinc-50 px-2.5 py-1.5 dark:border-zinc-700 dark:bg-[#09090B]"
+                />
+                <button
+                  type="button"
+                  disabled={!selectedTextClip}
+                  onClick={() => {
+                    if (!selectedTextClip) return;
+                    onSavePreset({
+                      id: uid('preset'),
+                      name: presetName.trim() || `Preset ${customPresets.length + 1}`,
+                      style,
+                    });
+                    setPresetName('');
+                  }}
+                  className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-cyan-600 px-3 py-1.5 font-semibold text-white disabled:opacity-40"
+                >
+                  <BookmarkPlus className="h-3.5 w-3.5" />
+                  Save
+                </button>
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                {customPresets.map((p) => (
+                  <button
+                    key={p.id}
+                    type="button"
+                    onClick={() => selectedTextClip && updateStyle(p.style)}
+                    className="rounded-lg border border-zinc-200 bg-zinc-50 px-2.5 py-1 hover:border-cyan-500 dark:border-zinc-800 dark:bg-[#09090B]"
+                  >
+                    {p.name}
+                  </button>
+                ))}
+              </div>
+            </div>
           </div>
         )}
 
@@ -476,160 +1055,6 @@ export const TextStudioSheet: React.FC<TextStudioSheetProps> = ({
           </div>
         )}
 
-        {subTab === 'style' && (
-          selectedTextClip ? (
-            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-              {/* Font & Size */}
-              <div className="space-y-2 rounded-xl border border-zinc-200 p-2.5 dark:border-zinc-800">
-                <label className="block font-semibold">Font Family</label>
-                <select
-                  value={style.fontFamily}
-                  onChange={(e) => updateStyle({ fontFamily: e.target.value })}
-                  className="w-full rounded-lg border border-zinc-300 bg-zinc-50 px-2 py-1.5 dark:border-zinc-700 dark:bg-[#222228]"
-                >
-                  {BUILTIN_FONTS.map((f) => (
-                    <option key={f} value={f}>{f}</option>
-                  ))}
-                  {customFonts.map((cf) => (
-                    <option key={cf.id} value={cf.family}>{cf.name} (Custom)</option>
-                  ))}
-                </select>
-                <div className="flex items-center justify-between gap-2">
-                  <span>Size ({style.fontSize}px)</span>
-                  <input
-                    type="range"
-                    min={16}
-                    max={96}
-                    value={style.fontSize}
-                    onChange={(e) => updateStyle({ fontSize: Number(e.target.value) })}
-                    className="w-28 accent-cyan-500"
-                  />
-                </div>
-                <div className="flex items-center justify-between gap-2">
-                  <span>{t.textSuite.curveArc} ({style.curveRadius})</span>
-                  <input
-                    type="range"
-                    min={-80}
-                    max={80}
-                    value={style.curveRadius}
-                    onChange={(e) => updateStyle({ curveRadius: Number(e.target.value) })}
-                    className="w-28 accent-cyan-500"
-                  />
-                </div>
-              </div>
-
-              {/* Colors & Stroke */}
-              <div className="space-y-2 rounded-xl border border-zinc-200 p-2.5 dark:border-zinc-800">
-                <div className="flex items-center justify-between">
-                  <span className="font-semibold">Text Color</span>
-                  <input
-                    type="color"
-                    value={style.color}
-                    onChange={(e) => updateStyle({ color: e.target.value })}
-                    className="h-7 w-10 cursor-pointer rounded border-0 bg-transparent"
-                  />
-                </div>
-                <div className="flex items-center justify-between">
-                  <span>{t.textSuite.stroke} ({style.strokeWidth}px)</span>
-                  <div className="flex items-center gap-1.5">
-                    <input
-                      type="color"
-                      value={style.strokeColor}
-                      onChange={(e) => updateStyle({ strokeColor: e.target.value })}
-                      className="h-6 w-8 cursor-pointer rounded bg-transparent"
-                    />
-                    <input
-                      type="range"
-                      min={0}
-                      max={8}
-                      step={0.5}
-                      value={style.strokeWidth}
-                      onChange={(e) => updateStyle({ strokeWidth: Number(e.target.value) })}
-                      className="w-20 accent-cyan-500"
-                    />
-                  </div>
-                </div>
-                <div className="flex items-center justify-between">
-                  <span>Visual Effect</span>
-                  <select
-                    value={style.visualEffect}
-                    onChange={(e) => updateStyle({ visualEffect: e.target.value as TextVisualEffect })}
-                    className="rounded-lg border border-zinc-300 bg-zinc-50 px-2 py-1 dark:border-zinc-700 dark:bg-[#222228]"
-                  >
-                    <option value="none">Clean</option>
-                    <option value="neon">Neon Glow</option>
-                    <option value="metallic-3d">Metallic 3D</option>
-                    <option value="glitch">RGB Glitch</option>
-                    <option value="retro">Retro Shadow</option>
-                    <option value="outline-reveal">Outline Only</option>
-                  </select>
-                </div>
-              </div>
-
-              {/* Background Box, Shadow & Blend */}
-              <div className="space-y-2 rounded-xl border border-zinc-200 p-2.5 dark:border-zinc-800">
-                <div className="flex items-center justify-between">
-                  <span className="font-semibold">{t.textSuite.backgroundBox}</span>
-                  <div className="flex items-center gap-1.5">
-                    <input
-                      type="color"
-                      value={style.bgColor}
-                      onChange={(e) => updateStyle({ bgColor: e.target.value })}
-                      className="h-6 w-8 cursor-pointer rounded bg-transparent"
-                    />
-                    <input
-                      type="range"
-                      min={0}
-                      max={1}
-                      step={0.05}
-                      value={style.bgOpacity}
-                      onChange={(e) => updateStyle({ bgOpacity: Number(e.target.value) })}
-                      className="w-20 accent-cyan-500"
-                    />
-                  </div>
-                </div>
-                <div className="flex items-center justify-between">
-                  <span>Glow ({style.glowIntensity})</span>
-                  <input
-                    type="range"
-                    min={0}
-                    max={32}
-                    value={style.glowIntensity}
-                    onChange={(e) => updateStyle({ glowIntensity: Number(e.target.value) })}
-                    className="w-24 accent-violet-500"
-                  />
-                </div>
-                <div className="flex items-center justify-between">
-                  <span>Blend Mode</span>
-                  <select
-                    value={selectedTextClip.blendMode}
-                    onChange={(e) => onUpdateClip(selectedTextClip.id, { blendMode: e.target.value as BlendMode })}
-                    className="rounded-lg border border-zinc-300 bg-zinc-50 px-2 py-1 dark:border-zinc-700 dark:bg-[#222228]"
-                  >
-                    <option value="normal">Normal</option>
-                    <option value="screen">Screen</option>
-                    <option value="overlay">Overlay</option>
-                    <option value="add">Add / Lighten</option>
-                    <option value="multiply">Multiply</option>
-                  </select>
-                </div>
-              </div>
-            </div>
-          ) : (
-            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-dashed border-zinc-300 p-3 dark:border-zinc-700">
-              <p className="text-zinc-500">Add or select a text clip first to customize fonts & styling.</p>
-              <button
-                type="button"
-                onClick={() => addNewTextClip('New Studio Title')}
-                className="inline-flex items-center gap-1 rounded-xl bg-cyan-600 px-3 py-1.5 font-semibold text-white"
-              >
-                <Plus className="h-3.5 w-3.5" />
-                Add Text Now
-              </button>
-            </div>
-          )
-        )}
-
         {subTab === 'anim' && (
           selectedTextClip ? (
             <div className="space-y-3">
@@ -685,83 +1110,6 @@ export const TextStudioSheet: React.FC<TextStudioSheetProps> = ({
           ) : (
             <p className="text-zinc-500">Select a text clip to apply text animations.</p>
           )
-        )}
-
-        {subTab === 'fonts' && (
-          <div className="grid gap-4 sm:grid-cols-2">
-            <div className="space-y-2 rounded-xl border border-zinc-200 p-3 dark:border-zinc-800">
-              <p className="font-semibold">{t.textSuite.customFonts}</p>
-              <input
-                ref={fontFileInputRef}
-                type="file"
-                accept=".ttf,.otf,.woff,.woff2"
-                onChange={handleFontUpload}
-                className="hidden"
-              />
-              <button
-                type="button"
-                onClick={() => fontFileInputRef.current?.click()}
-                className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl bg-zinc-900 px-3.5 py-2 font-semibold text-white dark:bg-[#222228] dark:text-cyan-300"
-              >
-                <Upload className="h-3.5 w-3.5" />
-                {t.textSuite.importFont}
-              </button>
-              <div className="space-y-1">
-                {customFonts.map((f) => (
-                  <button
-                    key={f.id}
-                    type="button"
-                    onClick={() => selectedTextClip && updateStyle({ fontFamily: f.family })}
-                    className="block w-full rounded-lg border border-zinc-200 px-2.5 py-1.5 text-left hover:border-cyan-500 dark:border-zinc-800"
-                  >
-                    {f.name}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            <div className="space-y-2 rounded-xl border border-zinc-200 p-3 dark:border-zinc-800">
-              <p className="font-semibold">{t.textSuite.presets}</p>
-              <div className="flex gap-1.5">
-                <input
-                  type="text"
-                  value={presetName}
-                  onChange={(e) => setPresetName(e.target.value)}
-                  placeholder="Preset name..."
-                  className="min-w-0 flex-1 rounded-lg border border-zinc-300 bg-zinc-50 px-2.5 py-1.5 dark:border-zinc-700 dark:bg-[#09090B]"
-                />
-                <button
-                  type="button"
-                  disabled={!selectedTextClip}
-                  onClick={() => {
-                    if (!selectedTextClip) return;
-                    onSavePreset({
-                      id: uid('preset'),
-                      name: presetName.trim() || `Preset ${customPresets.length + 1}`,
-                      style,
-                    });
-                    setPresetName('');
-                  }}
-                  className="inline-flex items-center gap-1 rounded-lg bg-cyan-600 px-3 py-1.5 font-semibold text-white disabled:opacity-40"
-                >
-                  <BookmarkPlus className="h-3.5 w-3.5" />
-                  Save
-                </button>
-              </div>
-              <div className="flex flex-wrap gap-1.5">
-                {customPresets.map((p) => (
-                  <button
-                    key={p.id}
-                    type="button"
-                    onClick={() => selectedTextClip && updateStyle(p.style)}
-                    className="rounded-lg border border-zinc-200 bg-zinc-50 px-2.5 py-1 hover:border-cyan-500 dark:border-zinc-800 dark:bg-[#09090B]"
-                  >
-                    {p.name}
-                  </button>
-                ))}
-              </div>
-            </div>
-          </div>
         )}
       </div>
     </div>

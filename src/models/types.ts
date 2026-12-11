@@ -85,6 +85,8 @@ export type TextVisualEffect = 'none' | 'neon' | 'metallic-3d' | 'glitch' | 'ret
 export interface TextStyleConfig {
   fontFamily: string;
   fontWeight: number;
+  fontStyle?: 'normal' | 'italic';
+  textTransform?: 'none' | 'uppercase';
   fontSize: number;
   lineHeight: number;
   letterSpacing: number;

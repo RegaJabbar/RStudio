@@ -8,6 +8,7 @@ export interface TranslationDict {
   appName: string;
   tabs: {
     projects: string;
+    youtubeChannel: string;
     settings: string;
   };
   projects: {
@@ -43,8 +44,6 @@ export interface TranslationDict {
     engineSection: string;
     offlineEngineStatus: string;
     offlineEngineDesc: string;
-    haptics: string;
-    autoSave: string;
     aboutSection: string;
     versionLabel: string;
     versionValue: string;
@@ -69,6 +68,7 @@ export interface TranslationDict {
     edit: string;
     audio: string;
     text: string;
+    autoTranslate: string;
     textToAi: string;
     stickers: string;
     overlay: string;
@@ -171,6 +171,7 @@ const en: TranslationDict = {
   appName: 'RStudio',
   tabs: {
     projects: 'Projects',
+    youtubeChannel: 'My YT Channel',
     settings: 'Settings',
   },
   projects: {
@@ -206,11 +207,9 @@ const en: TranslationDict = {
     engineSection: 'Offline AI & Storage',
     offlineEngineStatus: 'Local Neural & DSP Engine Active',
     offlineEngineDesc: 'All video rendering, captions, segmentation, animations, and Text-to-AI voice synthesis run locally without internet access.',
-    haptics: 'Magnetic Snap Haptic Ticks',
-    autoSave: 'Auto-Save Draft History',
     aboutSection: 'About',
     versionLabel: 'App Version',
-    versionValue: '0.1.0',
+    versionValue: '0.2.0',
     createdBy: 'Created by Rega Jabbar',
     freeForYou: 'Free for you',
   },
@@ -232,6 +231,7 @@ const en: TranslationDict = {
     edit: 'Edit',
     audio: 'Audio',
     text: 'Text',
+    autoTranslate: 'Auto Translate',
     textToAi: 'Text to AI',
     stickers: 'Stickers',
     overlay: 'Overlay',
@@ -334,6 +334,7 @@ const ckb: TranslationDict = {
   appName: 'RStudio',
   tabs: {
     projects: 'پڕۆژەکان',
+    youtubeChannel: 'My YT Channel',
     settings: 'ڕێکخستنەکان',
   },
   projects: {
@@ -369,11 +370,9 @@ const ckb: TranslationDict = {
     engineSection: 'هێزی زیرەکی دەستکردی ئۆفلاین',
     offlineEngineStatus: 'بزوێنەری ناوخۆیی ئۆفلاین چالاکە',
     offlineEngineDesc: 'هەموو مۆنتاژ، ژێرنووس، بڕین، ئەنیمەیشن و دەنگسازی زیرەک بە تەواوی بێ ئینتەرنێت کاردەکەن.',
-    haptics: 'هەستکردنی موگناتیسی تایملاین',
-    autoSave: 'پاشەکەوتکردنی خۆکاری ڕەشنووس',
     aboutSection: 'دەربارە',
     versionLabel: 'وەشانی ئەپ',
-    versionValue: '0.1.0',
+    versionValue: '0.2.0',
     createdBy: 'Created by Rega Jabbar',
     freeForYou: 'Free for you',
   },
@@ -395,6 +394,7 @@ const ckb: TranslationDict = {
     edit: 'دەستکاری',
     audio: 'دەنگ',
     text: 'نووسین',
+    autoTranslate: 'وەرگێڕانی خۆکار',
     textToAi: 'دەق بۆ زیرەکی دەنگ',
     stickers: 'ستیکەر',
     overlay: 'چینە سەروو',
@@ -497,6 +497,7 @@ const ar: TranslationDict = {
   appName: 'RStudio',
   tabs: {
     projects: 'المشاريع',
+    youtubeChannel: 'My YT Channel',
     settings: 'الإعدادات',
   },
   projects: {
@@ -532,11 +533,9 @@ const ar: TranslationDict = {
     engineSection: 'محرك الذكاء الاصطناعي المحلي',
     offlineEngineStatus: 'محرك الذكاء الاصطناعي الأوفلاين نشط',
     offlineEngineDesc: 'تعمل جميع عمليات المعالجة والترجمة وعزل الخلفية والحركة وتحويل النص إلى كلام محلياً بالكامل بدون إنترنت.',
-    haptics: 'اهتزاز الالتقاط المغناطيسي',
-    autoSave: 'حفظ تلقائي للمسودات',
     aboutSection: 'حول التطبيق',
     versionLabel: 'إصدار التطبيق',
-    versionValue: '0.1.0',
+    versionValue: '0.2.0',
     createdBy: 'Created by Rega Jabbar',
     freeForYou: 'Free for you',
   },
@@ -558,6 +557,7 @@ const ar: TranslationDict = {
     edit: 'تعديل',
     audio: 'الصوت',
     text: 'النص',
+    autoTranslate: 'ترجمة تلقائية',
     textToAi: 'تحويل النص بالذكاء',
     stickers: 'ملصقات',
     overlay: 'تراكب',

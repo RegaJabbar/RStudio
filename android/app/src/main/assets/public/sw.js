@@ -1,1 +1,122 @@
-if(!self.define){let e,i={};const s=(s,n)=>(s=new URL(s+".js",n).href,i[s]||new Promise(i=>{if("document"in self){const e=document.createElement("script");e.src=s,e.onload=i,document.head.appendChild(e)}else e=s,importScripts(s),i()}).then(()=>{let e=i[s];if(!e)throw new Error(`Module ${s} didn’t register its module`);return e}));self.define=(n,r)=>{const o=e||("document"in self?document.currentScript.src:"")||location.href;if(i[o])return;let c={};const a=e=>s(e,o),l={module:{uri:o},exports:c,require:a};i[o]=Promise.all(n.map(e=>l[e]||a(e))).then(e=>(r(...e),c))}}define(["./workbox-9c191d2f"],function(e){"use strict";self.skipWaiting(),e.clientsClaim(),e.precacheAndRoute([{url:"pwa-maskable-512x512.png",revision:"9712a8c679f870ebc126c3a3b7ea4ac2"},{url:"pwa-512x512.png",revision:"154b67aa965191f738d5e1b97c8a483c"},{url:"pwa-192x192.png",revision:"6ad698e9679b237c8c7b30bcf8b299d8"},{url:"index.html",revision:"0f11652219b48cef6791e0ac53a91025"},{url:"apple-touch-icon.png",revision:"b8328bd3b04b05db27c38a7d77fb895f"},{url:"assets/workbox-window.prod.es5-CzJxx9q2.js",revision:null},{url:"assets/index-dhXJWpes.css",revision:null},{url:"assets/index-BZXVm_-U.js",revision:null},{url:"assets/aistudio/rstudio_icon_ffa1204c.jpeg",revision:null},{url:"pwa-192x192.png",revision:"6ad698e9679b237c8c7b30bcf8b299d8"},{url:"pwa-512x512.png",revision:"154b67aa965191f738d5e1b97c8a483c"},{url:"pwa-maskable-512x512.png",revision:"9712a8c679f870ebc126c3a3b7ea4ac2"},{url:"manifest.webmanifest",revision:"dd3200413e150fd31ce0374cc5f512fc"}],{}),e.cleanupOutdatedCaches(),e.registerRoute(new e.NavigationRoute(e.createHandlerBoundToURL("index.html")))});
+/**
+ * Copyright 2018 Google Inc. All Rights Reserved.
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+// If the loader is already loaded, just stop.
+if (!self.define) {
+  let registry = {};
+
+  // Used for `eval` and `importScripts` where we can't get script URL by other means.
+  // In both cases, it's safe to use a global var because those functions are synchronous.
+  let nextDefineUri;
+
+  const singleRequire = (uri, parentUri) => {
+    uri = new URL(uri + ".js", parentUri).href;
+    return registry[uri] || (
+      
+        new Promise(resolve => {
+          if ("document" in self) {
+            const script = document.createElement("script");
+            script.src = uri;
+            script.onload = resolve;
+            document.head.appendChild(script);
+          } else {
+            nextDefineUri = uri;
+            importScripts(uri);
+            resolve();
+          }
+        })
+      
+      .then(() => {
+        let promise = registry[uri];
+        if (!promise) {
+          throw new Error(`Module ${uri} didn’t register its module`);
+        }
+        return promise;
+      })
+    );
+  };
+
+  self.define = (depsNames, factory) => {
+    const uri = nextDefineUri || ("document" in self ? document.currentScript.src : "") || location.href;
+    if (registry[uri]) {
+      // Module is already loading or loaded.
+      return;
+    }
+    let exports = {};
+    const require = depUri => singleRequire(depUri, uri);
+    const specialDeps = {
+      module: { uri },
+      exports,
+      require
+    };
+    registry[uri] = Promise.all(depsNames.map(
+      depName => specialDeps[depName] || require(depName)
+    )).then(deps => {
+      factory(...deps);
+      return exports;
+    });
+  };
+}
+define(['./workbox-7e5eb42b'], (function (workbox) { 'use strict';
+
+  self.skipWaiting();
+  workbox.clientsClaim();
+  /**
+   * The precacheAndRoute() method efficiently caches and responds to
+   * requests for URLs in the manifest.
+   * See https://goo.gl/S9QRab
+   */
+  workbox.precacheAndRoute([{
+    "url": "pwa-maskable-512x512.png",
+    "revision": "9712a8c679f870ebc126c3a3b7ea4ac2"
+  }, {
+    "url": "pwa-512x512.png",
+    "revision": "154b67aa965191f738d5e1b97c8a483c"
+  }, {
+    "url": "pwa-192x192.png",
+    "revision": "6ad698e9679b237c8c7b30bcf8b299d8"
+  }, {
+    "url": "index.html",
+    "revision": "ed19d3ed4ef7827277b59edeac21800c"
+  }, {
+    "url": "apple-touch-icon.png",
+    "revision": "b8328bd3b04b05db27c38a7d77fb895f"
+  }, {
+    "url": "assets/workbox-window.prod.es5-Bd17z0YL.js",
+    "revision": null
+  }, {
+    "url": "assets/index-W79y40CH.css",
+    "revision": null
+  }, {
+    "url": "assets/index-CxyZvdhm.js",
+    "revision": null
+  }, {
+    "url": "assets/aistudio/rstudio_icon_ffa1204c.jpeg",
+    "revision": null
+  }, {
+    "url": "pwa-192x192.png",
+    "revision": "6ad698e9679b237c8c7b30bcf8b299d8"
+  }, {
+    "url": "pwa-512x512.png",
+    "revision": "154b67aa965191f738d5e1b97c8a483c"
+  }, {
+    "url": "pwa-maskable-512x512.png",
+    "revision": "9712a8c679f870ebc126c3a3b7ea4ac2"
+  }, {
+    "url": "manifest.webmanifest",
+    "revision": "dd3200413e150fd31ce0374cc5f512fc"
+  }], {});
+  workbox.cleanupOutdatedCaches();
+  workbox.registerRoute(new workbox.NavigationRoute(workbox.createHandlerBoundToURL("index.html")));
+
+}));

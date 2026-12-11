@@ -35,6 +35,7 @@ interface RStudioNativePluginContract {
     fileName: string;
     mimeType: string;
   }): Promise<{ shared: boolean }>;
+  openExternalUrl(opts: { url: string }): Promise<{ opened: boolean }>;
 }
 
 const RStudioNative = registerPlugin<RStudioNativePluginContract>('RStudioNative');
@@ -206,6 +207,18 @@ export async function shareExportBlobNative(
       const file = new File([blob], fileName, { type: mimeType });
       await navigator.share({ files: [file], title: fileName });
       return true;
+    } catch {
+      return false;
+    }
+  }
+  return false;
+}
+
+export async function openExternalUrlNative(url: string): Promise<boolean> {
+  if (isAndroidNativeApp()) {
+    try {
+      const res = await RStudioNative.openExternalUrl({ url });
+      return Boolean(res?.opened);
     } catch {
       return false;
     }

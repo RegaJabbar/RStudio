@@ -519,14 +519,16 @@ function drawTextLayer(
   glitchOffset: number
 ): { w: number; h: number } {
   const style = clip.textStyle;
-  const fullText = clip.textContent || 'Studio Text';
+  const rawFullText = clip.textContent || 'Studio Text';
+  const fullText = style?.textTransform === 'uppercase' ? rawFullText.toUpperCase() : rawFullText;
   const visibleLen = typewriterRatio < 1 ? Math.max(1, Math.floor(fullText.length * typewriterRatio)) : fullText.length;
   const text = fullText.slice(0, visibleLen);
 
   const fontSize = style?.fontSize ?? 42;
   const fontWeight = style?.fontWeight ?? 700;
+  const fontStyle = style?.fontStyle ?? 'normal';
   const fontFamily = style?.fontFamily ?? 'Plus Jakarta Sans';
-  ctx.font = `${fontWeight} ${fontSize}px "${fontFamily}", system-ui, sans-serif`;
+  ctx.font = `${fontStyle} ${fontWeight} ${fontSize}px "${fontFamily}", system-ui, sans-serif`;
   ctx.textBaseline = 'middle';
   ctx.textAlign = style?.alignment || 'center';
 

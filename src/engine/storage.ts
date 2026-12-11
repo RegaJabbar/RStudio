@@ -48,20 +48,20 @@ export function saveSettings(settings: AppSettings): void {
 export function loadProjects(): Project[] {
   try {
     const raw = localStorage.getItem(PROJECTS_KEY);
-    if (!raw) {
+    if (raw === null) {
       const seeds = createSeedProjects();
       saveProjects(seeds);
       return seeds;
     }
     const parsed = JSON.parse(raw) as Project[];
-    if (!Array.isArray(parsed) || parsed.length === 0) {
+    if (!Array.isArray(parsed)) {
       const seeds = createSeedProjects();
       saveProjects(seeds);
       return seeds;
     }
     return parsed;
   } catch {
-    return createSeedProjects();
+    return [];
   }
 }
 

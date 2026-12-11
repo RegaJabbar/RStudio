@@ -80,6 +80,8 @@ export function createDefaultTextStyle(): TextStyleConfig {
   return {
     fontFamily: 'Plus Jakarta Sans',
     fontWeight: 700,
+    fontStyle: 'normal',
+    textTransform: 'none',
     fontSize: 44,
     lineHeight: 1.2,
     letterSpacing: 0,

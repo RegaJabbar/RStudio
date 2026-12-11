@@ -146,7 +146,7 @@ export const MultiTrackTimeline: React.FC<MultiTrackTimelineProps> = ({
   const secMarks = Array.from({ length: Math.ceil(totalDuration + 6) + 1 }, (_, i) => i);
 
   return (
-    <div className="flex min-h-[180px] flex-1 flex-col overflow-hidden border-t border-zinc-200 bg-zinc-50 dark:border-zinc-800 dark:bg-[#0D0D11]">
+    <div className="flex min-h-[110px] flex-1 flex-col overflow-hidden border-t border-zinc-200 bg-zinc-50 dark:border-zinc-800 dark:bg-[#0D0D11]">
       {/* Timeline Zoom & Track Height Bar */}
       <div className="flex shrink-0 items-center justify-between border-b border-zinc-200 px-2.5 py-1 text-xs dark:border-zinc-800">
         <div className="flex items-center gap-2">
@@ -168,7 +168,7 @@ export const MultiTrackTimeline: React.FC<MultiTrackTimelineProps> = ({
           <button
             type="button"
             aria-label="Zoom out timeline"
-            onClick={() => setPxPerSec((z) => Math.max(24, z - 12))}
+            onClick={() => setPxPerSec((z) => Math.max(8, z - 10))}
             className="flex h-7 w-7 items-center justify-center rounded-md text-zinc-600 hover:bg-zinc-200 dark:text-zinc-300 dark:hover:bg-zinc-800"
           >
             <ZoomOut className="h-3.5 w-3.5" />
@@ -176,7 +176,7 @@ export const MultiTrackTimeline: React.FC<MultiTrackTimelineProps> = ({
           <input
             type="range"
             aria-label="Timeline Zoom Scale"
-            min={24}
+            min={8}
             max={140}
             value={pxPerSec}
             onChange={(e) => setPxPerSec(Number(e.target.value))}
@@ -185,7 +185,7 @@ export const MultiTrackTimeline: React.FC<MultiTrackTimelineProps> = ({
           <button
             type="button"
             aria-label="Zoom in timeline"
-            onClick={() => setPxPerSec((z) => Math.min(140, z + 12))}
+            onClick={() => setPxPerSec((z) => Math.min(140, z + 10))}
             className="flex h-7 w-7 items-center justify-center rounded-md text-zinc-600 hover:bg-zinc-200 dark:text-zinc-300 dark:hover:bg-zinc-800"
           >
             <ZoomIn className="h-3.5 w-3.5" />

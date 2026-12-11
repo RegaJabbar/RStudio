@@ -161,6 +161,13 @@ export default function App() {
             return next;
           });
         }}
+        onDeleteCustomFont={(fontId) => {
+          setCustomFonts((prev) => {
+            const next = prev.filter((f) => f.id !== fontId);
+            saveCustomFonts(next);
+            return next;
+          });
+        }}
         onSaveTextPreset={(preset) => {
           setCustomPresets((prev) => {
             const next = [...prev, preset];

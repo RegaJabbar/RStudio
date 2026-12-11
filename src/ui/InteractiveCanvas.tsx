@@ -21,6 +21,7 @@ interface InteractiveCanvasProps {
   onGestureStart?: () => void;
   onUpdateClipTransform: (clipId: string, patch: Partial<Clip['transform']>, recordHistory?: boolean) => void;
   onEditTextClip?: (clipId: string) => void;
+  onBumpTextSize?: (clipId: string, delta: number) => void;
   onDuplicateClip?: (clipId: string) => void;
   onDeleteClip?: (clipId: string) => void;
 }
@@ -37,6 +38,7 @@ export const InteractiveCanvas: React.FC<InteractiveCanvasProps> = ({
   onGestureStart,
   onUpdateClipTransform,
   onEditTextClip,
+  onBumpTextSize,
   onDuplicateClip,
   onDeleteClip,
 }) => {
@@ -331,14 +333,36 @@ export const InteractiveCanvas: React.FC<InteractiveCanvasProps> = ({
       {selectedClip && selectedClip.type !== 'audio' && (
         <div className="absolute right-2 top-2 flex items-center gap-1 rounded-xl border border-zinc-200/80 bg-white/92 px-2 py-1 text-[11px] text-zinc-800 shadow-sm backdrop-blur-md dark:border-zinc-700/80 dark:bg-[#141418]/92 dark:text-zinc-200">
           {selectedClip.type === 'text' && onEditTextClip && (
-            <button
-              type="button"
-              onClick={() => onEditTextClip(selectedClip.id)}
-              className="inline-flex items-center gap-1 rounded-lg bg-cyan-600 px-2 py-1 font-semibold text-white dark:bg-cyan-500 dark:text-zinc-950"
-            >
-              <Pencil className="h-3 w-3" />
-              <span>Edit</span>
-            </button>
+            <>
+              <button
+                type="button"
+                onClick={() => onEditTextClip(selectedClip.id)}
+                className="inline-flex items-center gap-1 rounded-lg bg-cyan-600 px-2 py-1 font-semibold text-white dark:bg-cyan-500 dark:text-zinc-950"
+              >
+                <Pencil className="h-3 w-3" />
+                <span>Edit</span>
+              </button>
+              {onBumpTextSize && (
+                <>
+                  <button
+                    type="button"
+                    aria-label="Decrease text size"
+                    onClick={() => onBumpTextSize(selectedClip.id, -4)}
+                    className="flex h-7 items-center justify-center rounded-lg px-1.5 font-bold hover:bg-zinc-200 dark:hover:bg-zinc-800"
+                  >
+                    A-
+                  </button>
+                  <button
+                    type="button"
+                    aria-label="Increase text size"
+                    onClick={() => onBumpTextSize(selectedClip.id, 4)}
+                    className="flex h-7 items-center justify-center rounded-lg px-1.5 font-bold hover:bg-zinc-200 dark:hover:bg-zinc-800"
+                  >
+                    A+
+                  </button>
+                </>
+              )}
+            </>
           )}
           <button
             type="button"
