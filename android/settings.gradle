@@ -1,3 +1,32 @@
+pluginManagement {
+    repositories {
+        google()
+        maven {
+            name = 'GoogleMavenCentralMirror'
+            url 'https://maven-central.storage-download.googleapis.com/maven2/'
+        }
+        mavenCentral()
+        gradlePluginPortal()
+    }
+}
+
+gradle.beforeProject { proj ->
+    proj.buildscript.repositories {
+        google()
+        maven {
+            name = 'GoogleMavenCentralMirror'
+            url 'https://maven-central.storage-download.googleapis.com/maven2/'
+        }
+    }
+    proj.repositories {
+        google()
+        maven {
+            name = 'GoogleMavenCentralMirror'
+            url 'https://maven-central.storage-download.googleapis.com/maven2/'
+        }
+    }
+}
+
 include ':app'
 include ':capacitor-cordova-android-plugins'
 project(':capacitor-cordova-android-plugins').projectDir = new File('./capacitor-cordova-android-plugins/')
