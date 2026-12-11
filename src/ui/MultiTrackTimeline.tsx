@@ -1,6 +1,7 @@
 import React, { useRef, useState } from 'react';
 import {
   ArrowDown,
+  ArrowLeftRight,
   ArrowUp,
   Lock,
   Maximize2,
@@ -13,6 +14,7 @@ import {
 } from 'lucide-react';
 import type { Clip, MediaAsset, Project, Track } from '../models/types';
 import { triggerHapticTick } from '../engine/storage';
+import { TRANSITION_PRESETS } from '../engine/transitionEngine';
 
 interface MultiTrackTimelineProps {
   project: Project;
@@ -29,6 +31,7 @@ interface MultiTrackTimelineProps {
   onToggleTrackMute: (trackId: string) => void;
   onToggleTrackLock: (trackId: string) => void;
   onReorderTrack: (trackId: string, dir: 'up' | 'down') => void;
+  onOpenTransition?: (fromClipId: string, toClipId: string) => void;
 }
 
 export const MultiTrackTimeline: React.FC<MultiTrackTimelineProps> = ({
@@ -46,6 +49,7 @@ export const MultiTrackTimeline: React.FC<MultiTrackTimelineProps> = ({
   onToggleTrackMute,
   onToggleTrackLock,
   onReorderTrack,
+  onOpenTransition,
 }) => {
   const [pxPerSec, setPxPerSec] = useState(52);
   const [tallTracks, setTallTracks] = useState(false);
@@ -390,6 +394,69 @@ export const MultiTrackTimeline: React.FC<MultiTrackTimelineProps> = ({
                       </div>
                     );
                   })}
+
+                  {/* Clip-to-Clip Transition Junction Badges on Video / Overlay Tracks */}
+                  {(tr.type === 'video' || tr.type === 'overlay') &&
+                    onOpenTransition &&
+                    (() => {
+                      const sorted = [...laneClips].sort(
+                        (a, b) => a.startTime - b.startTime || a.id.localeCompare(b.id)
+                      );
+                      const junctions: React.ReactNode[] = [];
+                      for (let i = 0; i < sorted.length - 1; i++) {
+                        const a = sorted[i];
+                        const b = sorted[i + 1];
+                        const aEnd = a.startTime + a.duration;
+                        const gap = b.startTime - aEnd;
+                        if (gap > 0.25) continue;
+
+                        const hasTransition = Boolean(b.transitionIn) || gap < -0.02;
+                        const overlapStart = Math.min(aEnd, b.startTime);
+                        const overlapEnd = Math.max(aEnd, b.startTime);
+                        const centerTime = (overlapStart + overlapEnd) / 2;
+                        const presetName = b.transitionIn
+                          ? TRANSITION_PRESETS.find((p) => p.id === b.transitionIn?.presetId)?.name ||
+                            b.transitionIn.presetId
+                          : 'Add transition';
+
+                        junctions.push(
+                          <React.Fragment key={`${a.id}_${b.id}`}>
+                            {b.transitionIn && overlapEnd > overlapStart && (
+                              <div
+                                style={{
+                                  left: `${overlapStart * pxPerSec}px`,
+                                  width: `${Math.max(4, (overlapEnd - overlapStart) * pxPerSec)}px`,
+                                }}
+                                className="pointer-events-none absolute top-1 bottom-1 z-[25] rounded bg-gradient-to-r from-cyan-400/35 via-violet-500/45 to-cyan-400/35 border-x border-cyan-300/70"
+                              />
+                            )}
+                            <button
+                              type="button"
+                              aria-label={
+                                b.transitionIn
+                                  ? `Edit transition ${presetName} between ${a.name} and ${b.name}`
+                                  : `Add transition between ${a.name} and ${b.name}`
+                              }
+                              title={presetName}
+                              onPointerDown={(e) => e.stopPropagation()}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                onOpenTransition(a.id, b.id);
+                              }}
+                              style={{ left: `${centerTime * pxPerSec}px` }}
+                              className={`absolute top-1/2 z-30 flex h-6 w-6 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-md border shadow-md transition-transform hover:scale-110 ${
+                                hasTransition
+                                  ? 'border-cyan-300 bg-gradient-to-br from-cyan-500 to-violet-600 text-white'
+                                  : 'border-zinc-300 bg-white/95 text-zinc-800 hover:border-cyan-400 dark:border-zinc-600 dark:bg-[#1C1C22] dark:text-zinc-100'
+                              }`}
+                            >
+                              <ArrowLeftRight className="h-3 w-3" />
+                            </button>
+                          </React.Fragment>
+                        );
+                      }
+                      return junctions;
+                    })()}
                 </div>
               );
             })}

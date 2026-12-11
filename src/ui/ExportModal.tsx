@@ -165,6 +165,25 @@ export const ExportModal: React.FC<ExportModalProps> = ({
         mediaElements.set(id, vid);
       }
     });
+
+    project.clips.forEach((clip) => {
+      if ((clip.type !== 'video' && clip.type !== 'overlay') || !clip.mediaId) return;
+      const asset = mediaMap.get(clip.mediaId);
+      if (!asset?.objectUrl || asset.kind !== 'video') return;
+      const vid = document.createElement('video');
+      vid.muted = true;
+      vid.playsInline = true;
+      vid.preload = 'auto';
+      loadPromises.push(
+        new Promise<void>((res) => {
+          vid.onloadeddata = () => res();
+          vid.onerror = () => res();
+          setTimeout(res, 1500);
+        })
+      );
+      vid.src = asset.objectUrl;
+      mediaElements.set(clip.id, vid);
+    });
     await Promise.all(loadPromises);
 
     const supportsRecorder =
@@ -196,7 +215,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
           const tPos = (i / totalSteps) * duration;
           for (const clip of project.clips) {
             if ((clip.type === 'video' || clip.type === 'overlay') && clip.mediaId) {
-              const vid = mediaElements.get(clip.mediaId);
+              const vid = mediaElements.get(clip.id) ?? mediaElements.get(clip.mediaId);
               if (vid instanceof HTMLVideoElement && tPos >= clip.startTime && tPos <= clip.startTime + clip.duration) {
                 const targetT = Math.max(0, clip.inPoint + (tPos - clip.startTime) * clip.speed.rate);
                 if (Math.abs(vid.currentTime - targetT) > 0.08) {

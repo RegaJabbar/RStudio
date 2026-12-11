@@ -1,6 +1,11 @@
 import type { AspectRatio, BlendMode, Clip, MediaAsset, Project } from '../models/types';
 import { evaluateClipAnimationTransform } from './animationLibrary';
 import { interpolateClipTransformAtTime, type VisualHitBox } from './timelineEngine';
+import {
+  executeTransitionModule,
+  findActiveClipTransitionOverlap,
+  getTransitionScratchCanvases,
+} from './transitionEngine';
 
 export interface FilterPreset {
   id: string;
@@ -59,6 +64,131 @@ export interface CompositorRenderOptions {
   hideSelectionOverlay?: boolean;
 }
 
+function renderSingleVisualClipToContext(
+  ctx: CanvasRenderingContext2D,
+  clip: Clip,
+  width: number,
+  height: number,
+  playhead: number,
+  mediaElements: Map<string, HTMLImageElement | HTMLVideoElement>
+): { cx: number; cy: number; boxW: number; boxH: number; sx: number; sy: number; rotRad: number } {
+  const localTime = playhead - clip.startTime;
+  const kfTransform = interpolateClipTransformAtTime(clip, localTime);
+  const animEval = evaluateClipAnimationTransform(clip, localTime);
+
+  const cx = width * 0.5 + (kfTransform.x + animEval.offsetX) * width;
+  const cy = height * 0.5 + (kfTransform.y + animEval.offsetY) * height;
+  const sx = kfTransform.scaleX * animEval.scaleX;
+  const sy = kfTransform.scaleY * animEval.scaleY;
+  const rotRad = ((kfTransform.rotation + animEval.rotation) * Math.PI) / 180;
+  const alpha = Math.max(0, Math.min(1, kfTransform.opacity * animEval.opacity));
+
+  ctx.save();
+  ctx.globalAlpha = alpha;
+  ctx.globalCompositeOperation = mapBlendMode(clip.blendMode);
+
+  const filterPreset = FILTER_PRESETS.find((f) => f.id === clip.filterId);
+  const adj = clip.adjust;
+  const brightness = 100 + adj.brightness + adj.exposure * 0.5;
+  const contrast = 100 + adj.contrast;
+  const saturate = 100 + adj.saturation;
+  const hueDeg = adj.hue + kfTransform.hueOffset;
+  const blurPx = animEval.blur + clip.motionBlur * 0.08;
+
+  const filterParts: string[] = [];
+  if (brightness !== 100) filterParts.push(`brightness(${Math.max(10, brightness)}%)`);
+  if (contrast !== 100) filterParts.push(`contrast(${Math.max(10, contrast)}%)`);
+  if (saturate !== 100) filterParts.push(`saturate(${Math.max(0, saturate)}%)`);
+  if (hueDeg !== 0) filterParts.push(`hue-rotate(${hueDeg}deg)`);
+  if (blurPx > 0.2) filterParts.push(`blur(${blurPx.toFixed(1)}px)`);
+  if (filterPreset && filterPreset.cssFilter !== 'none') filterParts.push(filterPreset.cssFilter);
+  if (filterParts.length > 0) {
+    ctx.filter = filterParts.join(' ');
+  }
+
+  ctx.translate(cx, cy);
+  ctx.rotate(rotRad);
+  ctx.scale(sx, sy);
+
+  let boxW = width * 0.85;
+  let boxH = height * 0.85;
+
+  if (clip.type === 'video' || clip.type === 'photo' || clip.type === 'overlay') {
+    const baseScale = clip.type === 'overlay' ? 0.48 : 1;
+    boxW = width * baseScale;
+    boxH = height * baseScale;
+
+    if (animEval.clipPercent < 1) {
+      ctx.beginPath();
+      ctx.rect(-boxW / 2, -boxH / 2, boxW * animEval.clipPercent, boxH);
+      ctx.clip();
+    }
+
+    const mediaEl =
+      mediaElements.get(clip.id) ?? (clip.mediaId ? mediaElements.get(clip.mediaId) : undefined);
+    if (clip.cutout.enabled && clip.cutout.mode === 'chroma') {
+      drawWithChromaKey(ctx, clip, localTime, mediaEl, -boxW / 2, -boxH / 2, boxW, boxH);
+    } else {
+      if (clip.cutout.enabled && clip.cutout.mode === 'smart') {
+        ctx.beginPath();
+        ctx.ellipse(0, 0, boxW * 0.36, boxH * 0.42, 0, 0, Math.PI * 2);
+        ctx.clip();
+      }
+      if (mediaEl) {
+        drawMediaCover(ctx, mediaEl, -boxW / 2, -boxH / 2, boxW, boxH);
+      } else {
+        drawSyntheticFootage(ctx, clip, localTime, -boxW / 2, -boxH / 2, boxW, boxH);
+      }
+    }
+
+    if (filterPreset?.tint) {
+      ctx.fillStyle = filterPreset.tint;
+      ctx.fillRect(-boxW / 2, -boxH / 2, boxW, boxH);
+    }
+    if (adj.temperature !== 0) {
+      ctx.fillStyle =
+        adj.temperature > 0
+          ? `rgba(249, 115, 22, ${adj.temperature / 400})`
+          : `rgba(56, 189, 248, ${Math.abs(adj.temperature) / 400})`;
+      ctx.fillRect(-boxW / 2, -boxH / 2, boxW, boxH);
+    }
+    if (adj.vignette > 0) {
+      const vig = ctx.createRadialGradient(0, 0, boxW * 0.2, 0, 0, Math.max(boxW, boxH) * 0.7);
+      vig.addColorStop(0, 'rgba(0,0,0,0)');
+      vig.addColorStop(1, `rgba(0,0,0,${(adj.vignette / 100) * 0.85})`);
+      ctx.fillStyle = vig;
+      ctx.fillRect(-boxW / 2, -boxH / 2, boxW, boxH);
+    }
+
+    if (animEval.flashAlpha > 0.01) {
+      ctx.fillStyle = `rgba(255,255,255,${Math.min(1, animEval.flashAlpha)})`;
+      ctx.fillRect(-boxW / 2, -boxH / 2, boxW, boxH);
+    }
+
+    if (Math.abs(animEval.glitchOffset) > 0.5) {
+      ctx.fillStyle = 'rgba(6, 182, 212, 0.25)';
+      ctx.fillRect(-boxW / 2 + animEval.glitchOffset, -boxH * 0.18, boxW, boxH * 0.14);
+      ctx.fillStyle = 'rgba(236, 72, 153, 0.25)';
+      ctx.fillRect(-boxW / 2 - animEval.glitchOffset, boxH * 0.08, boxW, boxH * 0.12);
+    }
+  } else if (clip.type === 'text') {
+    const dims = drawTextLayer(ctx, clip, localTime, animEval.typewriterRatio, animEval.glitchOffset);
+    boxW = dims.w;
+    boxH = dims.h;
+  } else if (clip.type === 'sticker') {
+    boxW = 190;
+    boxH = 140;
+    drawStickerLayer(ctx, clip.stickerKind || 'hud-reticle', localTime);
+  } else if (clip.type === 'effect') {
+    boxW = width;
+    boxH = height;
+    drawEffectLayer(ctx, clip.effectKind || 'rgb-glitch', localTime, width, height);
+  }
+
+  ctx.restore();
+  return { cx, cy, boxW, boxH, sx, sy, rotRad };
+}
+
 export function renderProjectFrame(
   ctx: CanvasRenderingContext2D,
   width: number,
@@ -76,7 +206,14 @@ export function renderProjectFrame(
   ctx.fillRect(0, 0, width, height);
 
   if (project.backgroundBlur > 0) {
-    const grad = ctx.createRadialGradient(width * 0.5, height * 0.45, 20, width * 0.5, height * 0.5, Math.max(width, height) * 0.7);
+    const grad = ctx.createRadialGradient(
+      width * 0.5,
+      height * 0.45,
+      20,
+      width * 0.5,
+      height * 0.5,
+      Math.max(width, height) * 0.7
+    );
     grad.addColorStop(0, 'rgba(6, 182, 212, 0.16)');
     grad.addColorStop(0.5, 'rgba(139, 92, 246, 0.12)');
     grad.addColorStop(1, 'rgba(9, 9, 11, 0.9)');
@@ -88,148 +225,130 @@ export function renderProjectFrame(
   const trackOrderMap = new Map<string, number>();
   project.tracks.forEach((tr) => trackOrderMap.set(tr.id, tr.order));
 
+  // Detect active clip-to-clip overlap transitions on visual clip tracks
+  const handledByTransition = new Set<string>();
+  const activeTransitionsByTrack = new Map<
+    string,
+    NonNullable<ReturnType<typeof findActiveClipTransitionOverlap>>
+  >();
+
+  for (const track of project.tracks) {
+    if (track.muted || (track.type !== 'video' && track.type !== 'overlay')) continue;
+    const laneClips = project.clips.filter((c) => c.trackId === track.id && c.type !== 'audio');
+    const overlap = findActiveClipTransitionOverlap(laneClips, playhead);
+    if (overlap) {
+      activeTransitionsByTrack.set(track.id, overlap);
+      handledByTransition.add(overlap.fromClip.id);
+      handledByTransition.add(overlap.toClip.id);
+    }
+  }
+
   const activeClips = project.clips
     .filter((c) => c.type !== 'audio' && playhead >= c.startTime && playhead <= c.startTime + c.duration)
     .sort((a, b) => {
       const oa = trackOrderMap.get(a.trackId) ?? 0;
       const ob = trackOrderMap.get(b.trackId) ?? 0;
-      return ob - oa; // higher order (Main Video) rendered first, lower order (Effects/Text/Stickers) on top
+      return ob - oa;
     });
 
   let selectedBounds: { cx: number; cy: number; w: number; h: number; rot: number } | null = null;
+  const renderedTransitionTracks = new Set<string>();
 
   for (const clip of activeClips) {
     const track = project.tracks.find((t) => t.id === clip.trackId);
     if (track?.muted) continue;
 
-    const localTime = playhead - clip.startTime;
-    const kfTransform = interpolateClipTransformAtTime(clip, localTime);
-    const animEval = evaluateClipAnimationTransform(clip, localTime);
+    // If this clip participates in an active overlap transition on its track, render textureA -> textureB once
+    if (handledByTransition.has(clip.id)) {
+      const overlap = activeTransitionsByTrack.get(clip.trackId);
+      if (overlap && !renderedTransitionTracks.has(clip.trackId)) {
+        renderedTransitionTracks.add(clip.trackId);
+        const { canvasA, canvasB } = getTransitionScratchCanvases(width, height);
+        const ctxA = canvasA?.getContext('2d');
+        const ctxB = canvasB?.getContext('2d');
 
-    const cx = width * 0.5 + (kfTransform.x + animEval.offsetX) * width;
-    const cy = height * 0.5 + (kfTransform.y + animEval.offsetY) * height;
-    const sx = kfTransform.scaleX * animEval.scaleX;
-    const sy = kfTransform.scaleY * animEval.scaleY;
-    const rotRad = ((kfTransform.rotation + animEval.rotation) * Math.PI) / 180;
-    const alpha = Math.max(0, Math.min(1, kfTransform.opacity * animEval.opacity));
+        if (canvasA && canvasB && ctxA && ctxB) {
+          ctxA.clearRect(0, 0, width, height);
+          ctxA.fillStyle = project.backgroundColor || '#09090B';
+          ctxA.fillRect(0, 0, width, height);
+          const mA = renderSingleVisualClipToContext(
+            ctxA,
+            overlap.fromClip,
+            width,
+            height,
+            playhead,
+            mediaElements
+          );
 
-    ctx.save();
-    ctx.globalAlpha = alpha;
-    ctx.globalCompositeOperation = mapBlendMode(clip.blendMode);
+          ctxB.clearRect(0, 0, width, height);
+          ctxB.fillStyle = project.backgroundColor || '#09090B';
+          ctxB.fillRect(0, 0, width, height);
+          const mB = renderSingleVisualClipToContext(
+            ctxB,
+            overlap.toClip,
+            width,
+            height,
+            playhead,
+            mediaElements
+          );
 
-    // Filter + Adjustments string
-    const filterPreset = FILTER_PRESETS.find((f) => f.id === clip.filterId);
-    const adj = clip.adjust;
-    const brightness = 100 + adj.brightness + adj.exposure * 0.5;
-    const contrast = 100 + adj.contrast;
-    const saturate = 100 + adj.saturation;
-    const hueDeg = adj.hue + kfTransform.hueOffset;
-    const blurPx = animEval.blur + clip.motionBlur * 0.08;
+          executeTransitionModule(ctx, overlap.config.presetId, {
+            textureA: canvasA,
+            textureB: canvasB,
+            progress: overlap.rawProgress,
+            resolution: { width, height },
+            intensity: overlap.config.intensity,
+            bezier: overlap.config.bezier,
+            shapeVariant: overlap.config.shapeVariant,
+          });
 
-    const filterParts: string[] = [];
-    if (brightness !== 100) filterParts.push(`brightness(${Math.max(10, brightness)}%)`);
-    if (contrast !== 100) filterParts.push(`contrast(${Math.max(10, contrast)}%)`);
-    if (saturate !== 100) filterParts.push(`saturate(${Math.max(0, saturate)}%)`);
-    if (hueDeg !== 0) filterParts.push(`hue-rotate(${hueDeg}deg)`);
-    if (blurPx > 0.2) filterParts.push(`blur(${blurPx.toFixed(1)}px)`);
-    if (filterPreset && filterPreset.cssFilter !== 'none') filterParts.push(filterPreset.cssFilter);
-    if (filterParts.length > 0) {
-      ctx.filter = filterParts.join(' ');
-    }
+          const registerBox = (c: Clip, m: typeof mA) => {
+            hitBoxes.set(c.id, {
+              clipId: c.id,
+              cx: m.cx / width - 0.5,
+              cy: m.cy / height - 0.5,
+              halfW: Math.max(0.14, (m.boxW * Math.abs(m.sx)) / (2 * width) + 0.03),
+              halfH: Math.max(0.09, (m.boxH * Math.abs(m.sy)) / (2 * height) + 0.03),
+              rotRad: m.rotRad,
+            });
+            if (c.id === selectedClipId) {
+              selectedBounds = {
+                cx: m.cx,
+                cy: m.cy,
+                w: m.boxW * Math.abs(m.sx),
+                h: m.boxH * Math.abs(m.sy),
+                rot: m.rotRad,
+              };
+            }
+          };
 
-    ctx.translate(cx, cy);
-    ctx.rotate(rotRad);
-    ctx.scale(sx, sy);
-
-    let boxW = width * 0.85;
-    let boxH = height * 0.85;
-
-    if (clip.type === 'video' || clip.type === 'photo' || clip.type === 'overlay') {
-      const baseScale = clip.type === 'overlay' ? 0.48 : 1;
-      boxW = width * baseScale;
-      boxH = height * baseScale;
-
-      if (animEval.clipPercent < 1) {
-        ctx.beginPath();
-        ctx.rect(-boxW / 2, -boxH / 2, boxW * animEval.clipPercent, boxH);
-        ctx.clip();
-      }
-
-      const mediaEl = clip.mediaId ? mediaElements.get(clip.mediaId) : undefined;
-      if (clip.cutout.enabled && clip.cutout.mode === 'chroma') {
-        drawWithChromaKey(ctx, clip, localTime, mediaEl, -boxW / 2, -boxH / 2, boxW, boxH);
+          registerBox(overlap.fromClip, mA);
+          registerBox(overlap.toClip, mB);
+          continue;
+        }
       } else {
-        if (clip.cutout.enabled && clip.cutout.mode === 'smart') {
-          ctx.beginPath();
-          ctx.ellipse(0, 0, boxW * 0.36, boxH * 0.42, 0, 0, Math.PI * 2);
-          ctx.clip();
-        }
-        if (mediaEl) {
-          drawMediaCover(ctx, mediaEl, -boxW / 2, -boxH / 2, boxW, boxH);
-        } else {
-          drawSyntheticFootage(ctx, clip, localTime, -boxW / 2, -boxH / 2, boxW, boxH);
-        }
+        continue;
       }
-
-      if (filterPreset?.tint) {
-        ctx.fillStyle = filterPreset.tint;
-        ctx.fillRect(-boxW / 2, -boxH / 2, boxW, boxH);
-      }
-      if (adj.temperature !== 0) {
-        ctx.fillStyle = adj.temperature > 0 ? `rgba(249, 115, 22, ${adj.temperature / 400})` : `rgba(56, 189, 248, ${Math.abs(adj.temperature) / 400})`;
-        ctx.fillRect(-boxW / 2, -boxH / 2, boxW, boxH);
-      }
-      if (adj.vignette > 0) {
-        const vig = ctx.createRadialGradient(0, 0, boxW * 0.2, 0, 0, Math.max(boxW, boxH) * 0.7);
-        vig.addColorStop(0, 'rgba(0,0,0,0)');
-        vig.addColorStop(1, `rgba(0,0,0,${(adj.vignette / 100) * 0.85})`);
-        ctx.fillStyle = vig;
-        ctx.fillRect(-boxW / 2, -boxH / 2, boxW, boxH);
-      }
-
-      if (animEval.flashAlpha > 0.01) {
-        ctx.fillStyle = `rgba(255,255,255,${Math.min(1, animEval.flashAlpha)})`;
-        ctx.fillRect(-boxW / 2, -boxH / 2, boxW, boxH);
-      }
-
-      if (Math.abs(animEval.glitchOffset) > 0.5) {
-        ctx.fillStyle = 'rgba(6, 182, 212, 0.25)';
-        ctx.fillRect(-boxW / 2 + animEval.glitchOffset, -boxH * 0.18, boxW, boxH * 0.14);
-        ctx.fillStyle = 'rgba(236, 72, 153, 0.25)';
-        ctx.fillRect(-boxW / 2 - animEval.glitchOffset, boxH * 0.08, boxW, boxH * 0.12);
-      }
-    } else if (clip.type === 'text') {
-      const dims = drawTextLayer(ctx, clip, localTime, animEval.typewriterRatio, animEval.glitchOffset);
-      boxW = dims.w;
-      boxH = dims.h;
-    } else if (clip.type === 'sticker') {
-      boxW = 190;
-      boxH = 140;
-      drawStickerLayer(ctx, clip.stickerKind || 'hud-reticle', localTime);
-    } else if (clip.type === 'effect') {
-      boxW = width;
-      boxH = height;
-      drawEffectLayer(ctx, clip.effectKind || 'rgb-glitch', localTime, width, height);
     }
 
-    ctx.restore();
+    const m = renderSingleVisualClipToContext(ctx, clip, width, height, playhead, mediaElements);
 
     hitBoxes.set(clip.id, {
       clipId: clip.id,
-      cx: cx / width - 0.5,
-      cy: cy / height - 0.5,
-      halfW: Math.max(0.14, (boxW * Math.abs(sx)) / (2 * width) + 0.03),
-      halfH: Math.max(0.09, (boxH * Math.abs(sy)) / (2 * height) + 0.03),
-      rotRad,
+      cx: m.cx / width - 0.5,
+      cy: m.cy / height - 0.5,
+      halfW: Math.max(0.14, (m.boxW * Math.abs(m.sx)) / (2 * width) + 0.03),
+      halfH: Math.max(0.09, (m.boxH * Math.abs(m.sy)) / (2 * height) + 0.03),
+      rotRad: m.rotRad,
     });
 
     if (clip.id === selectedClipId) {
       selectedBounds = {
-        cx,
-        cy,
-        w: boxW * Math.abs(sx),
-        h: boxH * Math.abs(sy),
-        rot: rotRad,
+        cx: m.cx,
+        cy: m.cy,
+        w: m.boxW * Math.abs(m.sx),
+        h: m.boxH * Math.abs(m.sy),
+        rot: m.rotRad,
       };
     }
   }

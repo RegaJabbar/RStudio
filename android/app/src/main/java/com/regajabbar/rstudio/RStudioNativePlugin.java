@@ -136,6 +136,12 @@ public class RStudioNativePlugin extends Plugin implements TextToSpeech.OnInitLi
 
         if (voiceName != null && !voiceName.isEmpty() && voices != null) {
             for (Voice v : voices) {
+                if (v.getName().equals(voiceName) && !v.isNetworkConnectionRequired()) {
+                    tts.setVoice(v);
+                    return;
+                }
+            }
+            for (Voice v : voices) {
                 if (v.getName().equals(voiceName)) {
                     tts.setVoice(v);
                     return;
@@ -145,6 +151,15 @@ public class RStudioNativePlugin extends Plugin implements TextToSpeech.OnInitLi
 
         if (languageCode != null && !languageCode.isEmpty()) {
             Locale target = Locale.forLanguageTag(languageCode.equals("ckb") ? "ku" : languageCode);
+            if (voices != null) {
+                for (Voice v : voices) {
+                    if (!v.isNetworkConnectionRequired() && v.getLocale() != null
+                            && v.getLocale().getLanguage().equalsIgnoreCase(target.getLanguage())) {
+                        tts.setVoice(v);
+                        return;
+                    }
+                }
+            }
             int res = tts.setLanguage(target);
             if ((res == TextToSpeech.LANG_MISSING_DATA || res == TextToSpeech.LANG_NOT_SUPPORTED) && voices != null) {
                 for (Voice v : voices) {
@@ -206,6 +221,7 @@ public class RStudioNativePlugin extends Plugin implements TextToSpeech.OnInitLi
         configureVoice(language, voiceName, rate != null ? rate : 1.0f, pitch != null ? pitch : 1.0f);
         String utteranceId = "preview_" + UUID.randomUUID().toString();
         Bundle params = new Bundle();
+        params.putString(TextToSpeech.Engine.KEY_FEATURE_NETWORK_SYNTHESIS, "false");
         int status = tts.speak(text, TextToSpeech.QUEUE_FLUSH, params, utteranceId);
         if (status == TextToSpeech.SUCCESS) {
             JSObject res = new JSObject();
@@ -250,6 +266,7 @@ public class RStudioNativePlugin extends Plugin implements TextToSpeech.OnInitLi
             pendingSynth.put(utteranceId, new SynthRequest(call, outFile));
 
             Bundle params = new Bundle();
+            params.putString(TextToSpeech.Engine.KEY_FEATURE_NETWORK_SYNTHESIS, "false");
             int res = tts.synthesizeToFile(text, params, outFile, utteranceId);
             if (res != TextToSpeech.SUCCESS) {
                 pendingSynth.remove(utteranceId);

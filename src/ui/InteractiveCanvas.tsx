@@ -70,7 +70,7 @@ export const InteractiveCanvas: React.FC<InteractiveCanvasProps> = ({
   const [snapGuides, setSnapGuides] = useState<{ x?: boolean; y?: boolean }>({});
   const dims = getCanvasDimensions(project.aspectRatio);
 
-  // Sync HTMLImageElement / HTMLVideoElement cache for imported media
+  // Sync HTMLImageElement / HTMLVideoElement cache for imported media & per-clip video elements
   useEffect(() => {
     const map = mediaElementsRef.current;
     mediaMap.forEach((asset, id) => {
@@ -87,14 +87,25 @@ export const InteractiveCanvas: React.FC<InteractiveCanvasProps> = ({
         map.set(id, vid);
       }
     });
-  }, [mediaMap]);
+
+    project.clips.forEach((clip) => {
+      if ((clip.type !== 'video' && clip.type !== 'overlay') || !clip.mediaId) return;
+      const asset = mediaMap.get(clip.mediaId);
+      if (!asset?.objectUrl || asset.kind !== 'video' || map.has(clip.id)) return;
+      const vid = document.createElement('video');
+      vid.src = asset.objectUrl;
+      vid.playsInline = true;
+      vid.preload = 'auto';
+      map.set(clip.id, vid);
+    });
+  }, [mediaMap, project.clips]);
 
   // Sync video element currentTime, speed, and audio volume with playhead
   useEffect(() => {
     project.clips.forEach((clip) => {
       if (clip.type !== 'video' && clip.type !== 'overlay') return;
       if (!clip.mediaId) return;
-      const el = mediaElementsRef.current.get(clip.mediaId);
+      const el = mediaElementsRef.current.get(clip.id) ?? mediaElementsRef.current.get(clip.mediaId);
       if (el instanceof HTMLVideoElement) {
         const track = project.tracks.find((t) => t.id === clip.trackId);
         const active =

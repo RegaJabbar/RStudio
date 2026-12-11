@@ -79,6 +79,7 @@ export interface TranslationDict {
     split: string;
     speed: string;
     animation: string;
+    transitions: string;
     style: string;
     delete: string;
     cutout: string;
@@ -242,6 +243,7 @@ const en: TranslationDict = {
     split: 'Split',
     speed: 'Speed',
     animation: 'Animation',
+    transitions: 'Transitions',
     style: 'Style',
     delete: 'Delete',
     cutout: 'Cutout',
@@ -405,6 +407,7 @@ const ckb: TranslationDict = {
     split: 'لەتکردن',
     speed: 'خێرایی',
     animation: 'ئەنیمەیشن',
+    transitions: 'گواستنەوەکان',
     style: 'شێواز',
     delete: 'سڕینەوە',
     cutout: 'بڕینی پاشبنەما',
@@ -568,6 +571,7 @@ const ar: TranslationDict = {
     split: 'تقسيم',
     speed: 'السرعة',
     animation: 'الرسوم المتحركة',
+    transitions: 'الانتقالات',
     style: 'النمط',
     delete: 'حذف',
     cutout: 'قطع الخلفية',

@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Activity,
   ArrowLeft,
+  ArrowLeftRight,
   Blend,
   ChevronLeft,
   Copy,
@@ -65,6 +66,7 @@ import { AutoTranslateSheet } from './AutoTranslateSheet';
 import { AnimationStudioSheet } from './AnimationStudioSheet';
 import { TextToAiSheet } from './TextToAiSheet';
 import { ClipInspectorSheets, type ActivePanelKind } from './ClipInspectorSheets';
+import { TransitionStudioSheet } from './TransitionStudioSheet';
 import { ExportModal } from './ExportModal';
 import { createDefaultTextStyle } from '../engine/timelineEngine';
 
@@ -88,6 +90,7 @@ type StudioSheet =
   | { kind: 'text' }
   | { kind: 'autoTranslate' }
   | { kind: 'animation' }
+  | { kind: 'transitions'; fromClipId?: string; toClipId?: string }
   | { kind: 'textToAi'; initialText?: string }
   | { kind: 'inspector'; panel: ActivePanelKind };
 
@@ -626,6 +629,9 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
         onReorderTrack={(trackId, dir) =>
           commitProject(reorderTrackOrder(projectRef.current, trackId, dir))
         }
+        onOpenTransition={(fromClipId, toClipId) =>
+          setActiveSheet({ kind: 'transitions', fromClipId, toClipId })
+        }
       />
 
       {/* CONTEXTUAL TOOL SHEETS */}
@@ -674,6 +680,22 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
             setPlayhead(selectedClip.startTime);
             setIsPlaying(true);
           }}
+        />
+      )}
+
+      {activeSheet.kind === 'transitions' && (
+        <TransitionStudioSheet
+          t={t}
+          project={project}
+          initialFromClipId={activeSheet.fromClipId}
+          initialToClipId={activeSheet.toClipId}
+          onClose={() => setActiveSheet({ kind: 'none' })}
+          onUpdateProject={(nextProj) => commitProject(nextProj, true)}
+          onPreviewTransition={(overlapStartTime) => {
+            setPlayhead(overlapStartTime);
+            setIsPlaying(true);
+          }}
+          onShowToast={showToast}
         />
       )}
 
@@ -759,6 +781,16 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
               active={activeSheet.kind === 'animation'}
               onClick={() => setActiveSheet({ kind: 'animation' })}
             />
+            {(selectedClip.type === 'video' ||
+              selectedClip.type === 'photo' ||
+              selectedClip.type === 'overlay') && (
+              <DockButton
+                icon={ArrowLeftRight}
+                label={t.dock.transitions}
+                active={activeSheet.kind === 'transitions'}
+                onClick={() => setActiveSheet({ kind: 'transitions', toClipId: selectedClip.id })}
+              />
+            )}
             <DockButton
               icon={Wand2}
               label={t.dock.style}
@@ -814,6 +846,12 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
               icon={Upload}
               label={t.dock.edit}
               onClick={() => handleTriggerImport('video')}
+            />
+            <DockButton
+              icon={ArrowLeftRight}
+              label={t.dock.transitions}
+              active={activeSheet.kind === 'transitions'}
+              onClick={() => setActiveSheet({ kind: 'transitions' })}
             />
             <DockButton
               icon={Type}

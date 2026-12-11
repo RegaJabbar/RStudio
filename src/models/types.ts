@@ -118,6 +118,72 @@ export interface WordTiming {
   end: number;
 }
 
+export type TransitionCategory =
+  | 'basic'
+  | 'camera'
+  | 'slide_split'
+  | 'blur_optical'
+  | 'glitch'
+  | 'mask_wipe'
+  | 'time_motion';
+
+export type SdfShapeVariant = 'circle' | 'diamond' | 'heart' | 'star';
+
+export type TransitionPresetId =
+  // 1. Basic
+  | 'cross_dissolve'
+  | 'fade_to_black'
+  | 'fade_to_white'
+  | 'strobe_flash'
+  | 'light_leak_overlay'
+  // 2. Camera
+  | 'zoom_in_blur'
+  | 'zoom_out_blur'
+  | 'whip_pan_left'
+  | 'whip_pan_right'
+  | 'whip_pan_up'
+  | 'whip_pan_down'
+  | 'spin_3d_cw'
+  | 'spin_3d_ccw'
+  | 'cube_flip_3d'
+  | 'camera_shake'
+  // 3. Slide & Split
+  | 'push_left'
+  | 'push_right'
+  | 'push_up'
+  | 'push_down'
+  | 'warp_slide'
+  | 'split_horizontal'
+  | 'split_vertical'
+  | 'mosaic_grid_split'
+  // 4. Blur & Optical
+  | 'gaussian_defocus'
+  | 'radial_spin_blur'
+  | 'chromatic_lens_blur'
+  | 'concentric_ripple'
+  // 5. Glitch
+  | 'rgb_split'
+  | 'digital_band_glitch'
+  | 'crt_static_noise'
+  | 'pixelate_mosaic'
+  // 6. Mask & Wipe
+  | 'linear_wipe'
+  | 'clock_radial_wipe'
+  | 'sdf_shape_reveal'
+  | 'organic_ink_mask'
+  | 'page_curl'
+  // 7. Time & Motion
+  | 'velocity_speed_ramp'
+  | 'optical_flow_morph';
+
+export interface ClipTransitionConfig {
+  presetId: TransitionPresetId;
+  duration: number; // seconds, 0.1 to 2.0 (default 0.3)
+  intensity: number; // float 0.0 to 1.0
+  bezier: [number, number, number, number]; // [p1x, p1y, p2x, p2y]
+  shapeVariant?: SdfShapeVariant; // used when presetId === 'sdf_shape_reveal'
+}
+
 export type VoiceChangerPreset = 'none' | 'deep' | 'chipmunk' | 'robot' | 'radio' | 'echo' | 'megaphone';
 
 export interface Clip {
@@ -150,6 +216,7 @@ export interface Clip {
   stabilize: number; // 0 to 100
   speed: SpeedConfig;
   animation: ClipAnimationConfig;
+  transitionIn?: ClipTransitionConfig;
   keyframes: Keyframe[];
   textContent?: string;
   textStyle?: TextStyleConfig;

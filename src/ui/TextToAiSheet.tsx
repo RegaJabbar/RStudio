@@ -114,14 +114,18 @@ export const TextToAiSheet: React.FC<TextToAiSheetProps> = ({
     const loadVoices = async () => {
       if (isAndroidNativeApp()) {
         const list = await getNativeHumanVoices();
-        if (mounted && list.length > 0) {
-          setNativeVoices(list);
-          const best = list.find((v) => !v.requiresNetwork && v.locale.toLowerCase().startsWith('en')) || list[0];
+        const offlineList = list.filter((v) => !v.requiresNetwork);
+        const usable = offlineList.length > 0 ? offlineList : list;
+        if (mounted && usable.length > 0) {
+          setNativeVoices(usable);
+          const best = usable.find((v) => v.locale.toLowerCase().startsWith('en')) || usable[0];
           if (best) setSelectedNativeVoiceName(best.name);
         }
       } else if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
         const mapBrowserVoices = () => {
-          const vList = window.speechSynthesis.getVoices().map((v) => ({
+          const all = window.speechSynthesis.getVoices();
+          const localOnly = all.filter((v) => v.localService);
+          const vList = (localOnly.length > 0 ? localOnly : all).map((v) => ({
             name: v.name,
             locale: v.lang || 'en-US',
             languageName: v.lang || 'English',

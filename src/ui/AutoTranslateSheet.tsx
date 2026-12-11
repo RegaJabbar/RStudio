@@ -1,9 +1,9 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   Check,
+  FileText,
   Languages,
   Loader2,
-  Mic,
   Plus,
   Sparkles,
   Trash2,
@@ -73,7 +73,8 @@ export const AutoTranslateSheet: React.FC<AutoTranslateSheetProps> = ({
   const [fontSize, setFontSize] = useState(30);
   const [fontFamily, setFontFamily] = useState('Plus Jakarta Sans');
   const [isAnalyzing, setIsAnalyzing] = useState(false);
-  const [isListening, setIsListening] = useState(false);
+  const [showBatchPaste, setShowBatchPaste] = useState(false);
+  const [batchScript, setBatchScript] = useState('');
   const [segments, setSegments] = useState<SpeechSegmentInput[]>(() =>
     getSampleSpeechLines('en', calculateProjectDuration(project.clips))
   );
@@ -148,71 +149,30 @@ export const AutoTranslateSheet: React.FC<AutoTranslateSheetProps> = ({
     setSegments(sample);
   };
 
-  const handleDictateSpeech = () => {
-    const win = window as unknown as {
-      SpeechRecognition?: new () => {
-        lang: string;
-        interimResults: boolean;
-        maxAlternatives: number;
-        onresult: ((ev: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void) | null;
-        onerror: (() => void) | null;
-        onend: (() => void) | null;
-        start: () => void;
-      };
-      webkitSpeechRecognition?: new () => {
-        lang: string;
-        interimResults: boolean;
-        maxAlternatives: number;
-        onresult: ((ev: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void) | null;
-        onerror: (() => void) | null;
-        onend: (() => void) | null;
-        start: () => void;
-      };
-    };
-
-    const Rec = win.SpeechRecognition || win.webkitSpeechRecognition;
-    if (!Rec) {
-      onShowToast('Type or paste spoken dialogue below for offline translation');
+  const handleApplyBatchScript = () => {
+    const lines = batchScript
+      .split(/\n+|[.!?؟]+/)
+      .map((l) => l.trim())
+      .filter(Boolean);
+    if (lines.length === 0) {
+      onShowToast('Type or paste spoken sentences separated by new lines');
       return;
     }
-
-    try {
-      const rec = new Rec();
-      rec.lang =
-        effectiveSourceLang === 'ar'
-          ? 'ar-SA'
-          : effectiveSourceLang === 'ckb'
-            ? 'ckb-IQ'
-            : 'en-US';
-      rec.interimResults = false;
-      rec.maxAlternatives = 1;
-      setIsListening(true);
-
-      rec.onresult = (event) => {
-        const transcript = event.results?.[0]?.[0]?.transcript?.trim();
-        if (transcript) {
-          const last = segments[segments.length - 1];
-          const nextStart = last ? Number((last.startTime + last.duration + 0.1).toFixed(2)) : 0;
-          setSegments((prev) => [
-            ...prev,
-            {
-              id: `mic_${Date.now()}`,
-              startTime: nextStart,
-              duration: 3.0,
-              text: transcript,
-            },
-          ]);
-        }
-      };
-      rec.onerror = () => {
-        setIsListening(false);
-        onShowToast('Microphone recognition unavailable; edit lines manually below');
-      };
-      rec.onend = () => setIsListening(false);
-      rec.start();
-    } catch {
-      setIsListening(false);
-    }
+    const clip = speechClips.find((c) => c.id === targetClipId);
+    const totalDur = clip ? clip.duration : Math.max(lines.length * 2.6, calculateProjectDuration(project.clips));
+    const baseOffset = clip ? clip.startTime : 0;
+    const perSeg = Math.max(1.2, Number((totalDur / lines.length).toFixed(2)));
+    setSegments(
+      lines.map((line, i) => ({
+        id: `batch_${Date.now()}_${i}`,
+        startTime: Number((baseOffset + i * perSeg).toFixed(2)),
+        duration: Number(Math.max(1.0, perSeg - 0.1).toFixed(2)),
+        text: line,
+      }))
+    );
+    setShowBatchPaste(false);
+    setBatchScript('');
+    onShowToast(`Split ${lines.length} spoken lines across timeline offline`);
   };
 
   const handleGenerateSubtitles = () => {
@@ -394,15 +354,15 @@ export const AutoTranslateSheet: React.FC<AutoTranslateSheetProps> = ({
 
           <button
             type="button"
-            onClick={handleDictateSpeech}
+            onClick={() => setShowBatchPaste((v) => !v)}
             className={`inline-flex min-h-[34px] items-center gap-1.5 rounded-xl border px-3 py-1.5 font-semibold ${
-              isListening
-                ? 'border-rose-500 bg-rose-500/15 text-rose-500'
+              showBatchPaste
+                ? 'border-cyan-500 bg-cyan-500/15 text-cyan-700 dark:text-cyan-300'
                 : 'border-zinc-200 bg-zinc-50 text-zinc-700 dark:border-zinc-700 dark:bg-[#222228] dark:text-zinc-200'
             }`}
           >
-            <Mic className="h-3.5 w-3.5" />
-            <span>{isListening ? 'Listening...' : 'Dictate Speech'}</span>
+            <FileText className="h-3.5 w-3.5" />
+            <span>Paste Full Script</span>
           </button>
 
           <button
@@ -437,6 +397,38 @@ export const AutoTranslateSheet: React.FC<AutoTranslateSheetProps> = ({
             <span>Add Line</span>
           </button>
         </div>
+
+        {showBatchPaste && (
+          <div className="space-y-2 rounded-xl border border-cyan-500/40 bg-cyan-500/5 p-2.5">
+            <p className="text-[11px] font-semibold text-cyan-700 dark:text-cyan-300">
+              Paste full spoken dialogue (one sentence per line) to auto-time offline:
+            </p>
+            <textarea
+              rows={3}
+              aria-label="Paste full spoken dialogue"
+              value={batchScript}
+              onChange={(e) => setBatchScript(e.target.value)}
+              placeholder="Welcome to my channel&#10;Today we will edit this video step by step"
+              className="w-full rounded-lg border border-zinc-300 bg-white p-2 text-xs text-zinc-950 dark:border-zinc-700 dark:bg-[#09090B] dark:text-zinc-100"
+            />
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setShowBatchPaste(false)}
+                className="rounded-lg border border-zinc-300 px-2.5 py-1 font-semibold dark:border-zinc-700"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={handleApplyBatchScript}
+                className="rounded-lg bg-cyan-600 px-3 py-1 font-bold text-white dark:bg-cyan-500 dark:text-zinc-950"
+              >
+                Split Lines Offline
+              </button>
+            </div>
+          </div>
+        )}
 
         {/* Editable Speech Segments + Live Offline Translation Preview */}
         <div className="space-y-2">

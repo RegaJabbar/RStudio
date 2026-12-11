@@ -414,6 +414,7 @@ export function splitClipAtTime(project: Project, clipId: string, splitTime: num
     startTime: Number(splitTime.toFixed(3)),
     duration: rightDur,
     inPoint: Number((clip.inPoint + splitOffsetSource).toFixed(3)),
+    transitionIn: undefined,
     keyframes: clip.keyframes
       .filter((k) => k.timeOffset > leftDur)
       .map((k) => ({ ...k, id: uid('kf'), timeOffset: Number((k.timeOffset - leftDur).toFixed(3)) })),
@@ -502,6 +503,7 @@ export function duplicateClip(project: Project, clipId: string): { project: Proj
     cutout: { ...src.cutout },
     speed: { ...src.speed, curvePoints: [...src.speed.curvePoints] },
     animation: { ...src.animation },
+    transitionIn: undefined,
   };
   return {
     newClipId: newId,

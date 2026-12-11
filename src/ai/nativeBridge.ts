@@ -73,19 +73,24 @@ export async function speakNativeHumanPreview(opts: {
       return false;
     }
   }
-  // Browser Web Speech API real human voice preview (local OS voices)
+  // Browser Web Speech API local OS voice preview (only uses on-device localService voices)
   if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
     try {
       window.speechSynthesis.cancel();
-      const utter = new SpeechSynthesisUtterance(opts.text);
       const voices = window.speechSynthesis.getVoices();
       const targetLang = (opts.language || 'en').toLowerCase();
+      const isOffline = typeof navigator !== 'undefined' && navigator.onLine === false;
+      const localVoices = voices.filter((v) => v.localService);
+      const pool = isOffline ? localVoices : localVoices.length > 0 ? localVoices : voices;
       const matched =
-        (opts.voiceName && voices.find((v) => v.name === opts.voiceName)) ||
-        voices.find((v) => v.lang.toLowerCase().startsWith(targetLang) && v.localService) ||
-        voices.find((v) => v.lang.toLowerCase().startsWith(targetLang));
+        (opts.voiceName && pool.find((v) => v.name === opts.voiceName)) ||
+        pool.find((v) => v.lang.toLowerCase().startsWith(targetLang));
+      if (!matched && isOffline) {
+        return false;
+      }
+      const utter = new SpeechSynthesisUtterance(opts.text);
       if (matched) utter.voice = matched;
-      utter.lang = opts.language || 'en-US';
+      utter.lang = matched?.lang || opts.language || 'en-US';
       utter.rate = Math.max(0.5, Math.min(2.0, opts.rate ?? 1));
       utter.pitch = Math.max(0.5, Math.min(2.0, opts.pitch ?? 1));
       window.speechSynthesis.speak(utter);
