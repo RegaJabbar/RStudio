@@ -57,3 +57,28 @@ test('buildAutoTranslatedSubtitleClips builds dual-language subtitle clips on tr
   assert.ok(clips[0].textContent?.includes('بەخێربێن بۆ کەناڵەکەم'));
   assert.ok(clips[0].textContent?.includes('أهلاً بكم في قناتي'));
 });
+
+test('expanded trilingual offline dictionary and subtitle style presets work end-to-end', () => {
+  const ckb = translateTextOffline('turn on notifications', 'en', 'ckb');
+  const ar = translateTextOffline('best settings for mobile', 'en', 'ar');
+  assert.equal(ckb, 'زەنگۆڵە چالاک بکەن');
+  assert.equal(ar, 'أفضل الإعدادات للجوال');
+
+  const styledClips = buildAutoTranslatedSubtitleClips({
+    segments: [{ id: 's2', startTime: 1, duration: 2.5, text: 'works offline' }],
+    sourceLang: 'en',
+    targetLangs: ['ckb', 'ar'],
+    includeOriginal: true,
+    positionY: -0.32,
+    stylePreset: 'yellow',
+  });
+
+  assert.equal(styledClips.length, 1);
+  assert.equal(styledClips[0].transform.y, -0.32);
+  assert.equal(styledClips[0].textStyle?.color, '#FACC15');
+  assert.equal(styledClips[0].textStyle?.strokeWidth, 3);
+  assert.ok(styledClips[0].textContent?.includes('works offline'));
+  assert.ok(styledClips[0].textContent?.includes('بێ ئینتەرنێت کاردەکات'));
+  assert.ok(styledClips[0].textContent?.includes('يعمل بدون إنترنت'));
+});
+

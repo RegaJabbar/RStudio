@@ -67,6 +67,24 @@ const TRILINGUAL_PHRASES: TrilingualEntry[] = [
   { en: 'i need help', ckb: 'پێویستم بە یارمەتییە', ar: 'أحتاج إلى مساعدة' },
   { en: 'on your phone', ckb: 'لەسەر مۆبایلەکەت', ar: 'على هاتفك' },
   { en: 'very important', ckb: 'زۆر گرنگە', ar: 'مهم جداً' },
+  { en: 'turn on notifications', ckb: 'زەنگۆڵە چالاک بکەن', ar: 'فعّلوا جرس الإشعارات' },
+  { en: 'leave a comment', ckb: 'کۆمێنتێک بنووسە', ar: 'اترك تعليقاً' },
+  { en: 'share with friends', ckb: 'لەگەڵ هاوڕێکانت هاوبەشی بکە', ar: 'شارك مع الأصدقاء' },
+  { en: 'best settings for mobile', ckb: 'باشترین ڕێکخستن بۆ مۆبایل', ar: 'أفضل الإعدادات للجوال' },
+  { en: 'high frame rate', ckb: 'فرەیمی بەرز', ar: 'معدل إطارات مرتفع' },
+  { en: 'smooth gameplay', ckb: 'یاریکردنی نەرم', ar: 'لعب سلس' },
+  { en: 'good luck everyone', ckb: 'بەختێکی باش بۆ هەمووان', ar: 'حظاً موفقاً للجميع' },
+  { en: 'welcome back', ckb: 'بەخێربێنەوە', ar: 'مرحباً بعودتكم' },
+  { en: 'stay tuned', ckb: 'چاوەڕێ بن', ar: 'ترقبوا القادم' },
+  { en: 'follow me', ckb: 'فۆڵۆم بکە', ar: 'تابعوني' },
+  { en: 'download now', ckb: 'ئێستا دایبگرە', ar: 'حمّل الآن' },
+  { en: 'completely free', ckb: 'بە تەواوی بێ بەرامبەر', ar: 'مجاني بالكامل' },
+  { en: 'works offline', ckb: 'بێ ئینتەرنێت کاردەکات', ar: 'يعمل بدون إنترنت' },
+  { en: 'look at this', ckb: 'سەیری ئەمە بکە', ar: 'انظر إلى هذا' },
+  { en: 'what do you think', ckb: 'بۆچوونت چییە', ar: 'ما رأيك' },
+  { en: 'tell me below', ckb: 'لە خوارەوە پێم بڵێ', ar: 'أخبرني في الأسفل' },
+  { en: 'ready to play', ckb: 'ئامادەین بۆ یاری', ar: 'جاهز للعب' },
+  { en: 'great job', ckb: 'ئافەرین کارێکی نایابە', ar: 'عمل رائع' },
 ];
 
 // Core trilingual word dictionary for offline word/inflection translation
@@ -267,6 +285,79 @@ const TRILINGUAL_WORDS: TrilingualEntry[] = [
   { en: 'move', ckb: 'بجوڵێنە', ar: 'حرّك' },
   { en: 'translate', ckb: 'وەرگێڕان', ar: 'ترجم' },
   { en: 'translation', ckb: 'وەرگێڕان', ar: 'ترجمة' },
+  { en: 'mobile', ckb: 'مۆبایل', ar: 'موبايل' },
+  { en: 'android', ckb: 'ئەندرۆید', ar: 'أندرويد' },
+  { en: 'battery', ckb: 'پاتری', ar: 'بطارية' },
+  { en: 'performance', ckb: 'کارایی', ar: 'الأداء' },
+  { en: 'graphics', ckb: 'گرافیک', ar: 'الرسوميات' },
+  { en: 'smooth', ckb: 'نەرم', ar: 'سلس' },
+  { en: 'strong', ckb: 'بەهێز', ar: 'قوي' },
+  { en: 'pro', ckb: 'پڕۆ', ar: 'احترافي' },
+  { en: 'player', ckb: 'یاریزان', ar: 'لاعب' },
+  { en: 'team', ckb: 'تیم', ar: 'فريق' },
+  { en: 'match', ckb: 'یاری', ar: 'مباراة' },
+  { en: 'score', ckb: 'خاڵ', ar: 'نتيجة' },
+  { en: 'point', ckb: 'خاڵ', ar: 'نقطة' },
+  { en: 'victory', ckb: 'سەرکەوتن', ar: 'انتصار' },
+  { en: 'challenge', ckb: 'تەحەدا', ar: 'تحدي' },
+  { en: 'tips', ckb: 'ئامۆژگارییەکان', ar: 'نصائح' },
+  { en: 'guide', ckb: 'ڕێنمایی', ar: 'دليل' },
+  { en: 'tutorial', ckb: 'فێرکاری', ar: 'شرح' },
+  { en: 'review', ckb: 'پێداچوونەوە', ar: 'مراجعة' },
+  { en: 'feature', ckb: 'تایبەتمەندی', ar: 'ميزة' },
+  { en: 'features', ckb: 'تایبەتمەندییەکان', ar: 'المميزات' },
+  { en: 'quality', ckb: 'کوالێتی', ar: 'جودة' },
+  { en: 'resolution', ckb: 'ڕوونی', ar: 'الدقة' },
+  { en: 'frame', ckb: 'فرەیم', ar: 'إطار' },
+  { en: 'clip', ckb: 'کلیپ', ar: 'مقطع' },
+  { en: 'music', ckb: 'مۆسیقا', ar: 'موسيقى' },
+  { en: 'song', ckb: 'گۆرانی', ar: 'أغنية' },
+  { en: 'light', ckb: 'ڕووناکی', ar: 'إضاءة' },
+  { en: 'dark', ckb: 'تاریک', ar: 'داكن' },
+  { en: 'gold', ckb: 'زێڕین', ar: 'ذهبي' },
+  { en: 'night', ckb: 'شەو', ar: 'ليل' },
+  { en: 'sun', ckb: 'خۆر', ar: 'شمس' },
+  { en: 'moon', ckb: 'مانگ', ar: 'قمر' },
+  { en: 'star', ckb: 'ئەستێرە', ar: 'نجمة' },
+  { en: 'fire', ckb: 'ئاگر', ar: 'نار' },
+  { en: 'water', ckb: 'ئاو', ar: 'ماء' },
+  { en: 'road', ckb: 'ڕێگا', ar: 'طريق' },
+  { en: 'car', ckb: 'ئۆتۆمبێل', ar: 'سيارة' },
+  { en: 'house', ckb: 'خانوو', ar: 'منزل' },
+  { en: 'school', ckb: 'قوتابخانە', ar: 'مدرسة' },
+  { en: 'book', ckb: 'کتێب', ar: 'كتاب' },
+  { en: 'money', ckb: 'پارە', ar: 'مال' },
+  { en: 'free', ckb: 'خۆڕایی', ar: 'مجاني' },
+  { en: 'right', ckb: 'ڕاست', ar: 'صحيح' },
+  { en: 'wrong', ckb: 'هەڵە', ar: 'خطأ' },
+  { en: 'top', ckb: 'سەرەوە', ar: 'أعلى' },
+  { en: 'bottom', ckb: 'خوارەوە', ar: 'أسفل' },
+  { en: 'left', ckb: 'چەپ', ar: 'يسار' },
+  { en: 'back', ckb: 'گەڕانەوە', ar: 'رجوع' },
+  { en: 'always', ckb: 'هەمیشە', ar: 'دائماً' },
+  { en: 'maybe', ckb: 'لەوانەیە', ar: 'ربما' },
+  { en: 'because', ckb: 'چونکە', ar: 'لأن' },
+  { en: 'then', ckb: 'پاشان', ar: 'ثم' },
+  { en: 'before', ckb: 'پێش', ar: 'قبل' },
+  { en: 'after', ckb: 'دوای', ar: 'بعد' },
+  { en: 'about', ckb: 'دەربارەی', ar: 'حول' },
+  { en: 'important', ckb: 'گرنگ', ar: 'مهم' },
+  { en: 'ready', ckb: 'ئامادە', ar: 'جاهز' },
+  { en: 'watch', ckb: 'سەیربکە', ar: 'شاهد' },
+  { en: 'listen', ckb: 'گوێبگرە', ar: 'استمع' },
+  { en: 'run', ckb: 'ڕاکە', ar: 'اركض' },
+  { en: 'win', ckb: 'بیبەرەوە', ar: 'اربح' },
+  { en: 'go', ckb: 'بڕۆ', ar: 'اذهب' },
+  { en: 'come', ckb: 'وەرە', ar: 'تعال' },
+  { en: 'give', ckb: 'بدە', ar: 'أعطِ' },
+  { en: 'take', ckb: 'وەربگرە', ar: 'خذ' },
+  { en: 'find', ckb: 'بدۆزەرەوە', ar: 'اعثر على' },
+  { en: 'keep', ckb: 'بیهێڵەرەوە', ar: 'احتفظ بـ' },
+  { en: 'put', ckb: 'دایبنێ', ar: 'ضع' },
+  { en: 'write', ckb: 'بینوسە', ar: 'اكتب' },
+  { en: 'read', ckb: 'بیخوێنەرەوە', ar: 'اقرأ' },
+  { en: 'talk', ckb: 'قسەبکە', ar: 'تحدث' },
+  { en: 'speak', ckb: 'قسەبکە', ar: 'تكلم' },
 ];
 
 function normalizeToken(raw: string, lang: SupportedSpeechLang): string {
@@ -590,6 +681,8 @@ export async function extractAudioSpeechWindows(
   }
 }
 
+export type SubtitleStylePresetId = 'cinema' | 'yellow' | 'pill' | 'outline';
+
 export interface BuildSubtitleClipsOptions {
   segments: SpeechSegmentInput[];
   sourceLang: SpeechLangInput;
@@ -598,6 +691,7 @@ export interface BuildSubtitleClipsOptions {
   fontSize?: number;
   fontFamily?: string;
   positionY?: number;
+  stylePreset?: SubtitleStylePresetId;
 }
 
 /**
@@ -612,7 +706,17 @@ export function buildAutoTranslatedSubtitleClips(opts: BuildSubtitleClipsOptions
     fontSize = 30,
     fontFamily = 'Plus Jakarta Sans',
     positionY = 0.3,
+    stylePreset = 'cinema',
   } = opts;
+
+  const presetLook =
+    stylePreset === 'yellow'
+      ? { color: '#FACC15', bgColor: '#09090B', bgOpacity: 0.45, strokeWidth: 3, bgRadius: 8 }
+      : stylePreset === 'pill'
+        ? { color: '#FFFFFF', bgColor: '#0E7490', bgOpacity: 0.88, strokeWidth: 0, bgRadius: 18 }
+        : stylePreset === 'outline'
+          ? { color: '#FFFFFF', bgColor: '#09090B', bgOpacity: 0, strokeWidth: 4, bgRadius: 0 }
+          : { color: '#FFFFFF', bgColor: '#09090B', bgOpacity: 0.78, strokeWidth: 1, bgRadius: 10 };
 
   return segments
     .filter((s) => s.text.trim().length > 0)
@@ -659,12 +763,12 @@ export function buildAutoTranslatedSubtitleClips(opts: BuildSubtitleClipsOptions
           fontFamily,
           fontSize,
           fontWeight: 700,
-          color: '#FFFFFF',
-          bgColor: '#09090B',
-          bgOpacity: 0.76,
+          color: presetLook.color,
+          bgColor: presetLook.bgColor,
+          bgOpacity: presetLook.bgOpacity,
           bgPadding: 14,
-          bgRadius: 10,
-          strokeWidth: 1,
+          bgRadius: presetLook.bgRadius,
+          strokeWidth: presetLook.strokeWidth,
           strokeColor: '#000000',
           alignment: 'center',
           wordHighlightColor: '#22D3EE',

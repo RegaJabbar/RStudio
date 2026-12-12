@@ -22,7 +22,7 @@ export const BottomHubNav: React.FC<BottomHubNavProps> = ({ activeTab, onSelectT
   return (
     <nav
       aria-label="Primary Navigation"
-      className="fixed bottom-0 left-0 right-0 z-40 border-t border-zinc-200 bg-white/95 backdrop-blur-md dark:border-zinc-800 dark:bg-[#141418]/95"
+      className="fixed bottom-0 left-0 right-0 z-40 border-t border-zinc-200 bg-white/95 pb-safe backdrop-blur-md dark:border-zinc-800 dark:bg-[#141418]/95"
     >
       <div className="mx-auto grid h-16 max-w-5xl grid-cols-3 items-center">
         <button

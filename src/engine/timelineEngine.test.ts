@@ -6,16 +6,20 @@ import {
   createDefaultClip,
   detectBeatMarkers,
   duplicateClip,
+  findAdjacentKeyframeTime,
   generateOfflineCaptionsFromAudio,
+  getMappedSourceTime,
   hitTestVisualClipAtPoint,
   interpolateClipTransformAtTime,
   reorderTrackOrder,
   splitClipAtTime,
   toggleKeyframeAtTime,
+  toggleTransformKeyframeBundle,
   translateCaptionOffline,
   trimClipEdges,
 } from './timelineEngine';
 import { ANIMATION_LIBRARY, ANIMATION_RECIPES, evaluateClipAnimationTransform } from './animationLibrary';
+import { ASPECT_RATIO_PRESETS, getCanvasDimensions } from './canvasCompositor';
 
 test('splitClipAtTime splits clip cleanly into two segments preserving total duration', () => {
   const proj = createBlankProject('Test Edit');
@@ -173,3 +177,66 @@ test('hitTestVisualClipAtPoint prioritizes text/stickers over underlying video a
   assert.equal(dup.project.clips.length, 4);
   assert.ok(dup.newClipId);
 });
+
+test('toggleTransformKeyframeBundle, findAdjacentKeyframeTime, and getMappedSourceTime work accurately', () => {
+  const proj = createBlankProject('Advanced Motion');
+  const clip = createDefaultClip({
+    id: 'v2',
+    trackId: 'track_video',
+    type: 'video',
+    name: 'Speed Clip',
+    startTime: 0,
+    duration: 4,
+    inPoint: 1,
+    sourceDuration: 12,
+    speed: {
+      rate: 1,
+      curvePreset: 'flash-in',
+      curvePoints: [
+        { t: 0, speed: 2 },
+        { t: 1, speed: 0.5 },
+      ],
+    },
+  });
+  proj.clips.push(clip);
+
+  let updated = toggleTransformKeyframeBundle(proj, 'v2', 0.5, 'ease-out');
+  assert.equal(updated.clips[0].keyframes.length, 6);
+
+  updated = {
+    ...updated,
+    clips: updated.clips.map((c) =>
+      c.id === 'v2' ? { ...c, transform: { ...c.transform, scaleX: 1.5, rotation: 30 } } : c
+    ),
+  };
+  updated = toggleTransformKeyframeBundle(updated, 'v2', 2.5, 'ease-in-out');
+  assert.equal(updated.clips[0].keyframes.length, 12);
+
+  assert.equal(findAdjacentKeyframeTime(updated.clips[0], 0.5, 'next'), 2.5);
+  assert.equal(findAdjacentKeyframeTime(updated.clips[0], 2.5, 'prev'), 0.5);
+
+  const midTransform = interpolateClipTransformAtTime(updated.clips[0], 1.5);
+  assert.ok(midTransform.scaleX > 1.1 && midTransform.scaleX < 1.49);
+
+  // Removing bundle at 0.5 removes all 6 channels at that timestamp
+  const removed = toggleTransformKeyframeBundle(updated, 'v2', 0.5, 'ease-out');
+  assert.equal(removed.clips[0].keyframes.length, 6);
+
+  const srcStart = getMappedSourceTime(clip, 0);
+  const srcMid = getMappedSourceTime(clip, 2);
+  const srcEnd = getMappedSourceTime(clip, 4);
+  assert.equal(srcStart, 1);
+  assert.ok(srcMid > srcStart && srcEnd > srcMid);
+});
+
+test('getCanvasDimensions supports all 7 aspect ratio presets', () => {
+  assert.equal(ASPECT_RATIO_PRESETS.length, 7);
+  assert.deepEqual(getCanvasDimensions('9:16'), { width: 540, height: 960 });
+  assert.deepEqual(getCanvasDimensions('16:9'), { width: 960, height: 540 });
+  assert.deepEqual(getCanvasDimensions('1:1'), { width: 720, height: 720 });
+  assert.deepEqual(getCanvasDimensions('4:5'), { width: 640, height: 800 });
+  assert.deepEqual(getCanvasDimensions('4:3'), { width: 800, height: 600 });
+  assert.deepEqual(getCanvasDimensions('3:4'), { width: 600, height: 800 });
+  assert.deepEqual(getCanvasDimensions('21:9'), { width: 1008, height: 432 });
+});
+

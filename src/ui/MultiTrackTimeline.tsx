@@ -60,6 +60,13 @@ export const MultiTrackTimeline: React.FC<MultiTrackTimelineProps> = ({
   const timelineWidth = Math.max(520, Math.ceil((totalDuration + 6) * pxPerSec));
   const rowHeightPx = tallTracks ? 56 : 44;
 
+  const handleFitTimeline = () => {
+    const viewportW = scrollRef.current?.clientWidth || 320;
+    const target = Math.max(2, Math.min(120, Math.floor((viewportW - 24) / Math.max(2, totalDuration + 2))));
+    setPxPerSec(target);
+    if (scrollRef.current) scrollRef.current.scrollLeft = 0;
+  };
+
   const scrubFromClientX = (clientX: number) => {
     const el = scrollRef.current;
     if (!el) return;
@@ -147,13 +154,20 @@ export const MultiTrackTimeline: React.FC<MultiTrackTimelineProps> = ({
     window.addEventListener('pointercancel', onUp);
   };
 
-  const secMarks = Array.from({ length: Math.ceil(totalDuration + 6) + 1 }, (_, i) => i);
+  // Adaptive tick stride so full-length 30-60 min videos render crisp non-overlapping ruler marks fast
+  const tickStepSec =
+    pxPerSec >= 60 ? 1 : pxPerSec >= 30 ? 2 : pxPerSec >= 14 ? 5 : pxPerSec >= 6 ? 15 : 30;
+  const maxSec = Math.ceil(totalDuration + 6);
+  const secMarks: number[] = [];
+  for (let s = 0; s <= maxSec; s += tickStepSec) {
+    secMarks.push(s);
+  }
 
   return (
     <div className="flex min-h-[110px] flex-1 flex-col overflow-hidden border-t border-zinc-200 bg-zinc-50 dark:border-zinc-800 dark:bg-[#0D0D11]">
       {/* Timeline Zoom & Track Height Bar */}
       <div className="flex shrink-0 items-center justify-between border-b border-zinc-200 px-2.5 py-1 text-xs dark:border-zinc-800">
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-1.5">
           <span className="font-medium text-zinc-600 dark:text-zinc-400">
             {project.tracks.length} Tracks · {project.clips.length} Clips
           </span>
@@ -166,13 +180,21 @@ export const MultiTrackTimeline: React.FC<MultiTrackTimelineProps> = ({
             {tallTracks ? <Minimize2 className="h-3 w-3" /> : <Maximize2 className="h-3 w-3" />}
             <span>{tallTracks ? 'Compact' : 'Tall'}</span>
           </button>
+          <button
+            type="button"
+            onClick={handleFitTimeline}
+            aria-label="Fit entire timeline"
+            className="inline-flex items-center rounded-md border border-zinc-200 bg-white px-2 py-0.5 text-[10px] font-semibold text-cyan-600 hover:bg-zinc-100 dark:border-zinc-700 dark:bg-[#141418] dark:text-cyan-400"
+          >
+            Fit All
+          </button>
         </div>
 
         <div className="flex items-center gap-1">
           <button
             type="button"
             aria-label="Zoom out timeline"
-            onClick={() => setPxPerSec((z) => Math.max(8, z - 10))}
+            onClick={() => setPxPerSec((z) => Math.max(2, z - 8))}
             className="flex h-7 w-7 items-center justify-center rounded-md text-zinc-600 hover:bg-zinc-200 dark:text-zinc-300 dark:hover:bg-zinc-800"
           >
             <ZoomOut className="h-3.5 w-3.5" />
@@ -180,8 +202,8 @@ export const MultiTrackTimeline: React.FC<MultiTrackTimelineProps> = ({
           <input
             type="range"
             aria-label="Timeline Zoom Scale"
-            min={8}
-            max={140}
+            min={2}
+            max={160}
             value={pxPerSec}
             onChange={(e) => setPxPerSec(Number(e.target.value))}
             className="w-16 accent-cyan-500 sm:w-24"
@@ -189,7 +211,7 @@ export const MultiTrackTimeline: React.FC<MultiTrackTimelineProps> = ({
           <button
             type="button"
             aria-label="Zoom in timeline"
-            onClick={() => setPxPerSec((z) => Math.min(140, z + 10))}
+            onClick={() => setPxPerSec((z) => Math.min(160, z + 8))}
             className="flex h-7 w-7 items-center justify-center rounded-md text-zinc-600 hover:bg-zinc-200 dark:text-zinc-300 dark:hover:bg-zinc-800"
           >
             <ZoomIn className="h-3.5 w-3.5" />
@@ -272,9 +294,13 @@ export const MultiTrackTimeline: React.FC<MultiTrackTimelineProps> = ({
                 <div
                   key={sec}
                   style={{ left: `${sec * pxPerSec}px` }}
-                  className="absolute top-0 flex h-full flex-col justify-between border-l border-zinc-300 pl-1 font-mono text-[10px] text-zinc-500 tabular-nums dark:border-zinc-700"
+                  className={`absolute top-0 flex h-full flex-col justify-between border-l border-zinc-300 font-mono text-[10px] text-zinc-500 tabular-nums dark:border-zinc-700 ${
+                    sec === 0 ? 'pl-2.5' : 'pl-1'
+                  }`}
                 >
-                  <span>{sec}s</span>
+                  <span>
+                    {sec >= 60 ? `${Math.floor(sec / 60)}m${sec % 60 ? `${sec % 60}s` : ''}` : `${sec}s`}
+                  </span>
                 </div>
               ))}
             </div>

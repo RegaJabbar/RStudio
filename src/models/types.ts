@@ -1,9 +1,10 @@
 export type AppLanguage = 'en' | 'ckb' | 'ar';
 export type AppTheme = 'dark' | 'light';
 
-export type AspectRatio = '9:16' | '16:9' | '1:1' | '4:5';
+export type AspectRatio = '9:16' | '16:9' | '1:1' | '4:5' | '4:3' | '3:4' | '21:9';
 export type ResolutionPreset = '720p' | '1080p' | '2K' | '4K';
 export type FpsOption = 24 | 30 | 60;
+export type ClipFitMode = 'cover' | 'contain';
 
 export type TrackType = 'video' | 'overlay' | 'text' | 'sticker' | 'effect' | 'audio';
 export type ClipType = 'video' | 'photo' | 'overlay' | 'text' | 'sticker' | 'effect' | 'audio';
@@ -199,6 +200,7 @@ export interface Clip {
   mediaId?: string; // indexeddb media key or local asset
   syntheticKind?: 'neon-city' | 'mountain-sunset' | 'studio-portrait' | 'abstract-wave' | 'product-showcase' | 'gaming-hud';
   accentColor?: string;
+  fitMode?: ClipFitMode;
   transform: ClipTransform;
   blendMode: BlendMode;
   volume: number; // 0 to 2
@@ -254,6 +256,8 @@ export interface Project {
   fps: FpsOption;
   backgroundColor: string;
   backgroundBlur: number;
+  defaultFitMode?: ClipFitMode;
+  showSafeZones?: boolean;
   tracks: Track[];
   clips: Clip[];
   customFontNames: string[];

@@ -154,6 +154,27 @@ export const TransitionStudioSheet: React.FC<TransitionStudioSheetProps> = ({
     onShowToast?.('Transition removed');
   };
 
+  const handleApplyToAllCuts = () => {
+    if (pairs.length === 0) return;
+    const config: ClipTransitionConfig = currentConfig ?? {
+      presetId: 'cross_dissolve',
+      duration: DEFAULT_TRANSITION_DURATION,
+      intensity: 0.85,
+      bezier: [0.42, 0.0, 0.58, 1.0],
+    };
+    let nextProj = project;
+    for (const pair of pairs) {
+      nextProj = applyTransitionBetweenClips(
+        nextProj,
+        pair.fromClip.id,
+        pair.toClip.id,
+        config
+      );
+    }
+    onUpdateProject(nextProj);
+    onShowToast?.(`Applied ${config.presetId.replace(/_/g, ' ')} to all ${pairs.length} cuts`);
+  };
+
   const handlePreview = () => {
     if (!activePair) return;
     const overlapStart = Math.max(0, activePair.toClip.startTime - 0.15);
@@ -212,7 +233,7 @@ export const TransitionStudioSheet: React.FC<TransitionStudioSheetProps> = ({
     <div
       role="dialog"
       aria-label={t.dock.transitions}
-      className="fixed inset-x-0 bottom-0 z-40 flex max-h-[68dvh] flex-col rounded-t-3xl border-t border-zinc-200 bg-white shadow-2xl dark:border-zinc-800 dark:bg-[#141418]"
+      className="fixed inset-x-0 bottom-0 z-40 flex max-h-[68dvh] flex-col rounded-t-3xl border-t border-zinc-200 bg-white pb-safe shadow-2xl dark:border-zinc-800 dark:bg-[#141418]"
     >
       {/* Sheet Header */}
       <div className="flex shrink-0 items-center justify-between border-b border-zinc-200 px-4 py-2.5 dark:border-zinc-800">
@@ -341,6 +362,15 @@ export const TransitionStudioSheet: React.FC<TransitionStudioSheetProps> = ({
                       : 'Select any preset below (Default: 0.3s overlap)'}
                   </span>
                 </div>
+                {pairs.length > 1 && (
+                  <button
+                    type="button"
+                    onClick={handleApplyToAllCuts}
+                    className="rounded-lg border border-cyan-500/40 bg-cyan-500/10 px-2.5 py-1 text-[11px] font-semibold text-cyan-700 hover:bg-cyan-500/20 dark:text-cyan-300"
+                  >
+                    Apply to All ({pairs.length})
+                  </button>
+                )}
                 {currentConfig && (
                   <button
                     type="button"
@@ -372,6 +402,22 @@ export const TransitionStudioSheet: React.FC<TransitionStudioSheetProps> = ({
                     onChange={(e) => handleUpdateConfig({ duration: Number(e.target.value) })}
                     className="w-full accent-cyan-500"
                   />
+                  <div className="flex items-center gap-1 pt-0.5">
+                    {[0.2, 0.3, 0.5, 0.8, 1.2].map((d) => (
+                      <button
+                        key={d}
+                        type="button"
+                        onClick={() => handleUpdateConfig({ duration: d })}
+                        className={`rounded border px-1.5 py-0.5 font-mono text-[10px] font-semibold ${
+                          Math.abs((currentConfig?.duration ?? DEFAULT_TRANSITION_DURATION) - d) < 0.03
+                            ? 'border-cyan-500 bg-cyan-500/15 text-cyan-700 dark:text-cyan-300'
+                            : 'border-zinc-200 text-zinc-500 dark:border-zinc-700'
+                        }`}
+                      >
+                        {d}s
+                      </button>
+                    ))}
+                  </div>
                 </label>
 
                 {/* Intensity Slider 0.0 - 1.0 */}

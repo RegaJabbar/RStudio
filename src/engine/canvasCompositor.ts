@@ -18,23 +18,36 @@ export const FILTER_PRESETS: FilterPreset[] = [
   { id: 'none', name: 'Original', cssFilter: 'none' },
   { id: 'cyber-teal', name: 'Cyber Teal', cssFilter: 'contrast(1.14) saturate(1.25) hue-rotate(-8deg)', tint: 'rgba(6, 182, 212, 0.08)' },
   { id: 'cinematic-warm', name: 'Cinema Gold', cssFilter: 'contrast(1.1) saturate(1.12) sepia(0.18)', tint: 'rgba(245, 158, 11, 0.08)' },
+  { id: 'teal-orange', name: 'Teal & Orange', cssFilter: 'contrast(1.18) saturate(1.28) hue-rotate(-12deg)', tint: 'rgba(249, 115, 22, 0.11)' },
   { id: 'noir-bw', name: 'Noir B&W', cssFilter: 'grayscale(1) contrast(1.28)' },
   { id: 'vintage-film', name: 'Vintage 35mm', cssFilter: 'sepia(0.32) contrast(0.95) brightness(1.04)' },
   { id: 'vivid-pop', name: 'Vivid HDR', cssFilter: 'saturate(1.45) contrast(1.16) brightness(1.03)' },
   { id: 'arctic-blue', name: 'Arctic Crisp', cssFilter: 'saturate(0.9) contrast(1.12) hue-rotate(12deg)', tint: 'rgba(56, 189, 248, 0.09)' },
+  { id: 'moody-matte', name: 'Moody Matte', cssFilter: 'contrast(0.88) brightness(0.96) saturate(0.82)', tint: 'rgba(30, 41, 59, 0.14)' },
+  { id: 'pastel-dream', name: 'Pastel Dream', cssFilter: 'brightness(1.08) saturate(0.88) contrast(0.92)', tint: 'rgba(244, 114, 182, 0.08)' },
+  { id: 'bleach-bypass', name: 'Bleach Bypass', cssFilter: 'saturate(0.45) contrast(1.38) brightness(0.97)' },
+  { id: 'neon-magenta', name: 'Neon Magenta', cssFilter: 'contrast(1.2) saturate(1.4) hue-rotate(18deg)', tint: 'rgba(217, 70, 239, 0.1)' },
+];
+
+export const ASPECT_RATIO_PRESETS: Array<{
+  id: AspectRatio;
+  label: string;
+  tag: string;
+  width: number;
+  height: number;
+}> = [
+  { id: '9:16', label: '9:16', tag: 'Reels / Shorts', width: 540, height: 960 },
+  { id: '16:9', label: '16:9', tag: 'YouTube HD', width: 960, height: 540 },
+  { id: '1:1', label: '1:1', tag: 'Square Post', width: 720, height: 720 },
+  { id: '4:5', label: '4:5', tag: 'Portrait Feed', width: 640, height: 800 },
+  { id: '4:3', label: '4:3', tag: 'Classic TV', width: 800, height: 600 },
+  { id: '3:4', label: '3:4', tag: 'Editorial', width: 600, height: 800 },
+  { id: '21:9', label: '21:9', tag: 'Cinema Wide', width: 1008, height: 432 },
 ];
 
 export function getCanvasDimensions(ratio: AspectRatio): { width: number; height: number } {
-  switch (ratio) {
-    case '9:16':
-      return { width: 540, height: 960 };
-    case '16:9':
-      return { width: 960, height: 540 };
-    case '1:1':
-      return { width: 720, height: 720 };
-    case '4:5':
-      return { width: 640, height: 800 };
-  }
+  const found = ASPECT_RATIO_PRESETS.find((p) => p.id === ratio);
+  return found ? { width: found.width, height: found.height } : { width: 540, height: 960 };
 }
 
 function mapBlendMode(mode: BlendMode): GlobalCompositeOperation {
@@ -70,16 +83,21 @@ function renderSingleVisualClipToContext(
   width: number,
   height: number,
   playhead: number,
-  mediaElements: Map<string, HTMLImageElement | HTMLVideoElement>
+  mediaElements: Map<string, HTMLImageElement | HTMLVideoElement>,
+  defaultFitMode: 'cover' | 'contain' = 'cover'
 ): { cx: number; cy: number; boxW: number; boxH: number; sx: number; sy: number; rotRad: number } {
   const localTime = playhead - clip.startTime;
   const kfTransform = interpolateClipTransformAtTime(clip, localTime);
   const animEval = evaluateClipAnimationTransform(clip, localTime);
 
-  const cx = width * 0.5 + (kfTransform.x + animEval.offsetX) * width;
-  const cy = height * 0.5 + (kfTransform.y + animEval.offsetY) * height;
-  const sx = kfTransform.scaleX * animEval.scaleX;
-  const sy = kfTransform.scaleY * animEval.scaleY;
+  const stabCrop = clip.stabilize > 0 ? 1 + (clip.stabilize / 100) * 0.2 : 1;
+  const stabDampX = clip.stabilize > 0 ? Math.sin(localTime * 3.1) * (clip.stabilize / 100) * 0.004 : 0;
+  const stabDampY = clip.stabilize > 0 ? Math.cos(localTime * 2.4) * (clip.stabilize / 100) * 0.004 : 0;
+
+  const cx = width * 0.5 + (kfTransform.x + animEval.offsetX + stabDampX) * width;
+  const cy = height * 0.5 + (kfTransform.y + animEval.offsetY + stabDampY) * height;
+  const sx = kfTransform.scaleX * animEval.scaleX * (clip.type === 'video' || clip.type === 'photo' ? stabCrop : 1);
+  const sy = kfTransform.scaleY * animEval.scaleY * (clip.type === 'video' || clip.type === 'photo' ? stabCrop : 1);
   const rotRad = ((kfTransform.rotation + animEval.rotation) * Math.PI) / 180;
   const alpha = Math.max(0, Math.min(1, kfTransform.opacity * animEval.opacity));
 
@@ -88,20 +106,23 @@ function renderSingleVisualClipToContext(
   ctx.globalCompositeOperation = mapBlendMode(clip.blendMode);
 
   const filterPreset = FILTER_PRESETS.find((f) => f.id === clip.filterId);
+  const filterIntensity = Math.max(0, Math.min(1, clip.filterIntensity ?? 1));
   const adj = clip.adjust;
-  const brightness = 100 + adj.brightness + adj.exposure * 0.5;
-  const contrast = 100 + adj.contrast;
+  const brightness = 100 + adj.brightness * 0.8 + adj.exposure * 0.55 + adj.shadows * 0.18 + adj.highlights * 0.12;
+  const contrast = 100 + adj.contrast * 0.85 + adj.sharpen * 0.25 + (adj.highlights - adj.shadows) * 0.08;
   const saturate = 100 + adj.saturation;
   const hueDeg = adj.hue + kfTransform.hueOffset;
   const blurPx = animEval.blur + clip.motionBlur * 0.08;
 
   const filterParts: string[] = [];
-  if (brightness !== 100) filterParts.push(`brightness(${Math.max(10, brightness)}%)`);
-  if (contrast !== 100) filterParts.push(`contrast(${Math.max(10, contrast)}%)`);
-  if (saturate !== 100) filterParts.push(`saturate(${Math.max(0, saturate)}%)`);
+  if (Math.abs(brightness - 100) > 0.5) filterParts.push(`brightness(${Math.max(10, brightness).toFixed(1)}%)`);
+  if (Math.abs(contrast - 100) > 0.5) filterParts.push(`contrast(${Math.max(10, contrast).toFixed(1)}%)`);
+  if (Math.abs(saturate - 100) > 0.5) filterParts.push(`saturate(${Math.max(0, saturate).toFixed(1)}%)`);
   if (hueDeg !== 0) filterParts.push(`hue-rotate(${hueDeg}deg)`);
   if (blurPx > 0.2) filterParts.push(`blur(${blurPx.toFixed(1)}px)`);
-  if (filterPreset && filterPreset.cssFilter !== 'none') filterParts.push(filterPreset.cssFilter);
+  if (filterPreset && filterPreset.cssFilter !== 'none' && filterIntensity > 0.02) {
+    filterParts.push(filterPreset.cssFilter);
+  }
   if (filterParts.length > 0) {
     ctx.filter = filterParts.join(' ');
   }
@@ -126,6 +147,7 @@ function renderSingleVisualClipToContext(
 
     const mediaEl =
       mediaElements.get(clip.id) ?? (clip.mediaId ? mediaElements.get(clip.mediaId) : undefined);
+    const effectiveFit = clip.fitMode ?? defaultFitMode;
     if (clip.cutout.enabled && clip.cutout.mode === 'chroma') {
       drawWithChromaKey(ctx, clip, localTime, mediaEl, -boxW / 2, -boxH / 2, boxW, boxH);
     } else {
@@ -135,21 +157,36 @@ function renderSingleVisualClipToContext(
         ctx.clip();
       }
       if (mediaEl) {
-        drawMediaCover(ctx, mediaEl, -boxW / 2, -boxH / 2, boxW, boxH);
+        if (effectiveFit === 'contain') {
+          drawMediaContain(ctx, mediaEl, -boxW / 2, -boxH / 2, boxW, boxH);
+        } else {
+          drawMediaCover(ctx, mediaEl, -boxW / 2, -boxH / 2, boxW, boxH);
+        }
       } else {
         drawSyntheticFootage(ctx, clip, localTime, -boxW / 2, -boxH / 2, boxW, boxH);
       }
     }
 
-    if (filterPreset?.tint) {
+    if (filterPreset?.tint && filterIntensity > 0.02) {
+      ctx.save();
+      ctx.globalAlpha *= filterIntensity;
       ctx.fillStyle = filterPreset.tint;
       ctx.fillRect(-boxW / 2, -boxH / 2, boxW, boxH);
+      ctx.restore();
     }
     if (adj.temperature !== 0) {
       ctx.fillStyle =
         adj.temperature > 0
           ? `rgba(249, 115, 22, ${adj.temperature / 400})`
           : `rgba(56, 189, 248, ${Math.abs(adj.temperature) / 400})`;
+      ctx.fillRect(-boxW / 2, -boxH / 2, boxW, boxH);
+    }
+    if (adj.highlights > 0) {
+      ctx.fillStyle = `rgba(255, 250, 240, ${(adj.highlights / 100) * 0.14})`;
+      ctx.fillRect(-boxW / 2, -boxH / 2, boxW, boxH);
+    }
+    if (adj.shadows < 0) {
+      ctx.fillStyle = `rgba(9, 9, 11, ${(Math.abs(adj.shadows) / 100) * 0.26})`;
       ctx.fillRect(-boxW / 2, -boxH / 2, boxW, boxH);
     }
     if (adj.vignette > 0) {
@@ -172,7 +209,7 @@ function renderSingleVisualClipToContext(
       ctx.fillRect(-boxW / 2 - animEval.glitchOffset, boxH * 0.08, boxW, boxH * 0.12);
     }
   } else if (clip.type === 'text') {
-    const dims = drawTextLayer(ctx, clip, localTime, animEval.typewriterRatio, animEval.glitchOffset);
+    const dims = drawTextLayer(ctx, clip, localTime, animEval.typewriterRatio, animEval.glitchOffset, width);
     boxW = dims.w;
     boxH = dims.h;
   } else if (clip.type === 'sticker') {
@@ -277,7 +314,8 @@ export function renderProjectFrame(
             width,
             height,
             playhead,
-            mediaElements
+            mediaElements,
+            project.defaultFitMode ?? 'cover'
           );
 
           ctxB.clearRect(0, 0, width, height);
@@ -289,7 +327,8 @@ export function renderProjectFrame(
             width,
             height,
             playhead,
-            mediaElements
+            mediaElements,
+            project.defaultFitMode ?? 'cover'
           );
 
           executeTransitionModule(ctx, overlap.config.presetId, {
@@ -331,7 +370,15 @@ export function renderProjectFrame(
       }
     }
 
-    const m = renderSingleVisualClipToContext(ctx, clip, width, height, playhead, mediaElements);
+    const m = renderSingleVisualClipToContext(
+      ctx,
+      clip,
+      width,
+      height,
+      playhead,
+      mediaElements,
+      project.defaultFitMode ?? 'cover'
+    );
 
     hitBoxes.set(clip.id, {
       clipId: clip.id,
@@ -404,6 +451,30 @@ export function renderProjectFrame(
       ctx.lineWidth = 2;
       ctx.stroke();
     }
+    ctx.restore();
+  }
+
+  // Rule of Thirds & Social Safe Zone Guide Overlay (preview only, excluded from hardware export)
+  if (!hideSelectionOverlay && project.showSafeZones) {
+    ctx.save();
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.22)';
+    ctx.lineWidth = 1;
+    // Rule of thirds lines
+    ctx.beginPath();
+    ctx.moveTo(width / 3, 0);
+    ctx.lineTo(width / 3, height);
+    ctx.moveTo((width * 2) / 3, 0);
+    ctx.lineTo((width * 2) / 3, height);
+    ctx.moveTo(0, height / 3);
+    ctx.lineTo(width, height / 3);
+    ctx.moveTo(0, (height * 2) / 3);
+    ctx.lineTo(width, (height * 2) / 3);
+    ctx.stroke();
+
+    // Inner social safe-zone rectangle (82% x 76%)
+    ctx.strokeStyle = 'rgba(34, 211, 238, 0.45)';
+    ctx.setLineDash([5, 5]);
+    ctx.strokeRect(width * 0.08, height * 0.1, width * 0.84, height * 0.78);
     ctx.restore();
   }
 
@@ -502,6 +573,31 @@ function drawMediaCover(
   const mh = el instanceof HTMLVideoElement ? el.videoHeight || h : el.naturalHeight || h;
   if (mw === 0 || mh === 0) return;
   const scale = Math.max(w / mw, h / mh);
+  const dw = mw * scale;
+  const dh = mh * scale;
+  ctx.drawImage(el, x + (w - dw) / 2, y + (h - dh) / 2, dw, dh);
+}
+
+function drawMediaContain(
+  ctx: CanvasRenderingContext2D,
+  el: HTMLImageElement | HTMLVideoElement,
+  x: number,
+  y: number,
+  w: number,
+  h: number
+): void {
+  const mw = el instanceof HTMLVideoElement ? el.videoWidth || w : el.naturalWidth || w;
+  const mh = el instanceof HTMLVideoElement ? el.videoHeight || h : el.naturalHeight || h;
+  if (mw === 0 || mh === 0) return;
+  // Soft blurred ambient fill behind letterboxed/pillarboxed footage
+  ctx.save();
+  ctx.globalAlpha *= 0.35;
+  const prevFilter = ctx.filter;
+  ctx.filter = prevFilter && prevFilter !== 'none' ? `${prevFilter} blur(18px)` : 'blur(18px)';
+  drawMediaCover(ctx, el, x - 12, y - 12, w + 24, h + 24);
+  ctx.restore();
+
+  const scale = Math.min(w / mw, h / mh);
   const dw = mw * scale;
   const dh = mh * scale;
   ctx.drawImage(el, x + (w - dw) / 2, y + (h - dh) / 2, dw, dh);
@@ -635,7 +731,8 @@ function drawTextLayer(
   clip: Clip,
   localTime: number,
   typewriterRatio: number,
-  glitchOffset: number
+  glitchOffset: number,
+  canvasWidth = 540
 ): { w: number; h: number } {
   const style = clip.textStyle;
   const rawFullText = clip.textContent || 'Studio Text';
@@ -650,8 +747,12 @@ function drawTextLayer(
   ctx.font = `${fontStyle} ${fontWeight} ${fontSize}px "${fontFamily}", system-ui, sans-serif`;
   ctx.textBaseline = 'middle';
   ctx.textAlign = style?.alignment || 'center';
+  if ('letterSpacing' in ctx && typeof style?.letterSpacing === 'number') {
+    (ctx as CanvasRenderingContext2D & { letterSpacing: string }).letterSpacing = `${style.letterSpacing}px`;
+  }
+  ctx.direction = /[\u0600-\u06FF]/.test(text) ? 'rtl' : 'ltr';
 
-  const maxLineBudget = 440;
+  const maxLineBudget = Math.max(320, Math.round(canvasWidth * 0.84));
   const rawLines = text.split('\n');
   const lines: string[] = [];
   for (const raw of rawLines) {

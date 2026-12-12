@@ -5,12 +5,14 @@ import {
   ArrowLeftRight,
   Blend,
   ChevronLeft,
+  ChevronRight,
   Copy,
   Crop,
   Diamond,
   Droplets,
   Film,
   Gauge,
+  Grid,
   ImagePlus,
   Languages,
   Layers,
@@ -36,6 +38,7 @@ import {
   Wand2,
 } from 'lucide-react';
 import type {
+  AspectRatio,
   Clip,
   CustomFontAsset,
   CustomTextPreset,
@@ -50,14 +53,16 @@ import {
   createDefaultClip,
   deleteClip,
   duplicateClip,
+  findAdjacentKeyframeTime,
   formatTimecode,
   moveClip,
   reorderTrackOrder,
   splitClipAtTime,
-  toggleKeyframeAtTime,
+  toggleTransformKeyframeBundle,
   trimClipEdges,
 } from '../engine/timelineEngine';
-import { importDeviceMediaFile } from '../engine/mediaImport';
+import { extractVideoThumbnailsAsync, importDeviceMediaFile } from '../engine/mediaImport';
+import { ASPECT_RATIO_PRESETS } from '../engine/canvasCompositor';
 import { storeMediaAsset } from '../engine/storage';
 import { InteractiveCanvas } from './InteractiveCanvas';
 import { MultiTrackTimeline } from './MultiTrackTimeline';
@@ -80,6 +85,7 @@ interface EditorWorkspaceProps {
   onSaveProject: (project: Project) => void;
   onExitToProjects: () => void;
   onAddMediaAssets: (assets: MediaAsset[]) => void;
+  onUpdateMediaAsset?: (assetId: string, patch: Partial<MediaAsset>) => void;
   onAddCustomFont: (font: CustomFontAsset) => void;
   onDeleteCustomFont: (fontId: string) => void;
   onSaveTextPreset: (preset: CustomTextPreset) => void;
@@ -104,6 +110,7 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
   onSaveProject,
   onExitToProjects,
   onAddMediaAssets,
+  onUpdateMediaAsset,
   onAddCustomFont,
   onDeleteCustomFont,
   onSaveTextPreset,
@@ -280,16 +287,16 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
     e.target.value = '';
     if (files.length === 0) return;
 
-    const importedAssets: MediaAsset[] = [];
+    showToast(`Adding ${files.length} media item${files.length > 1 ? 's' : ''}...`);
+    const target = importTargetRef.current;
+
+    // Extract lightweight metadata for all selected files in parallel without blocking UI on IndexedDB/frame seeks
+    const importedAssets = await Promise.all(files.map((file) => importDeviceMediaFile(file)));
+
     const newClips: Clip[] = [];
     let cursor = Number(playhead.toFixed(2));
 
-    for (const file of files) {
-      const asset = await importDeviceMediaFile(file);
-      await storeMediaAsset(asset);
-      importedAssets.push(asset);
-
-      const target = importTargetRef.current;
+    for (const asset of importedAssets) {
       const clipType: Clip['type'] =
         asset.kind === 'audio'
           ? 'audio'
@@ -327,7 +334,21 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
       updatedAt: Date.now(),
     });
     if (newClips[0]) setSelectedClipId(newClips[0].id);
-    showToast(`Imported ${newClips.length} media item${newClips.length > 1 ? 's' : ''}`);
+    showToast(`Added ${newClips.length} media item${newClips.length > 1 ? 's' : ''}`);
+
+    // Persist blobs & extract timeline thumbnails asynchronously in background
+    importedAssets.forEach((asset) => {
+      void storeMediaAsset(asset);
+      if (asset.kind === 'video' && asset.objectUrl) {
+        void extractVideoThumbnailsAsync(asset.objectUrl, asset.duration).then((thumbnails) => {
+          if (thumbnails.length > 0) {
+            const updated = { ...asset, thumbnails };
+            onUpdateMediaAsset?.(asset.id, { thumbnails });
+            void storeMediaAsset(updated);
+          }
+        });
+      }
+    });
   };
 
   const handleUpdateClip = (clipId: string, patch: Partial<Clip>, recordHistory = true) => {
@@ -389,15 +410,22 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
   const handleToggleKeyframe = () => {
     if (!selectedClip) return;
     const localTime = Math.max(0, Math.min(selectedClip.duration, playhead - selectedClip.startTime));
-    const next = toggleKeyframeAtTime(
+    const next = toggleTransformKeyframeBundle(
       projectRef.current,
       selectedClip.id,
       localTime,
-      'x',
-      selectedClip.transform.x,
       'ease-in-out'
     );
     commitProject(next);
+  };
+
+  const handleJumpKeyframe = (direction: 'prev' | 'next') => {
+    if (!selectedClip) return;
+    const localTime = playhead - selectedClip.startTime;
+    const targetLocal = findAdjacentKeyframeTime(selectedClip, localTime, direction);
+    if (targetLocal !== null) {
+      setPlayhead(Number((selectedClip.startTime + targetLocal).toFixed(2)));
+    }
   };
 
   const hasKeyframeHere = useMemo(() => {
@@ -427,7 +455,7 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
       )}
 
       {/* ZONE 1: TOP NAVIGATION BAR */}
-      <header className="flex h-12 shrink-0 items-center justify-between gap-2 border-b border-zinc-200 bg-white px-2 sm:px-3 dark:border-zinc-800 dark:bg-[#141418]">
+      <header className="flex min-h-12 shrink-0 items-center justify-between gap-1.5 border-b border-zinc-200 bg-white px-2 pt-[calc(0.25rem+env(safe-area-inset-top,0px))] pb-1 sm:px-3 dark:border-zinc-800 dark:bg-[#141418]">
         <div className="flex min-w-0 items-center gap-1.5">
           <button
             type="button"
@@ -443,15 +471,32 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
           </div>
         </div>
 
-        {/* Resolution, FPS, Undo/Redo, Export */}
-        <div className="flex shrink-0 items-center gap-1 sm:gap-1.5">
+        {/* Aspect Ratio, Resolution, FPS, Undo/Redo, Export */}
+        <div className="flex min-w-0 items-center gap-0.5 overflow-x-auto no-scrollbar sm:shrink-0 sm:gap-1.5">
+          <select
+            aria-label="Project Aspect Ratio"
+            value={project.aspectRatio}
+            onChange={(e) => {
+              const nextRatio = e.target.value as AspectRatio;
+              commitProject({ ...project, aspectRatio: nextRatio, updatedAt: Date.now() });
+              showToast(`Canvas ratio: ${nextRatio}`);
+            }}
+            className="shrink-0 rounded-lg border border-cyan-500/40 bg-cyan-500/10 px-1 py-1 text-[11px] font-bold text-cyan-700 sm:px-1.5 sm:text-xs dark:border-cyan-500/40 dark:bg-cyan-500/15 dark:text-cyan-300"
+          >
+            {ASPECT_RATIO_PRESETS.map((r) => (
+              <option key={r.id} value={r.id}>
+                {r.label}
+              </option>
+            ))}
+          </select>
+
           <select
             aria-label="Project Resolution"
             value={project.resolution}
             onChange={(e) =>
               commitProject({ ...project, resolution: e.target.value as ResolutionPreset })
             }
-            className="rounded-lg border border-zinc-200 bg-zinc-50 px-1.5 py-1 text-xs font-semibold dark:border-zinc-700 dark:bg-[#222228]"
+            className="shrink-0 rounded-lg border border-zinc-200 bg-zinc-50 px-1 py-1 text-[11px] font-semibold sm:px-1.5 sm:text-xs dark:border-zinc-700 dark:bg-[#222228]"
           >
             <option value="720p">720p</option>
             <option value="1080p">1080p</option>
@@ -465,7 +510,7 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
             onChange={(e) =>
               commitProject({ ...project, fps: Number(e.target.value) as FpsOption })
             }
-            className="rounded-lg border border-zinc-200 bg-zinc-50 px-1.5 py-1 text-xs font-semibold dark:border-zinc-700 dark:bg-[#222228]"
+            className="shrink-0 rounded-lg border border-zinc-200 bg-zinc-50 px-1 py-1 text-[11px] font-semibold sm:px-1.5 sm:text-xs dark:border-zinc-700 dark:bg-[#222228]"
           >
             <option value={24}>24fps</option>
             <option value={30}>30fps</option>
@@ -477,7 +522,7 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
             aria-label={t.editor.undo}
             disabled={past.length === 0}
             onClick={handleUndo}
-            className="flex h-8 w-8 items-center justify-center rounded-lg text-zinc-700 hover:bg-zinc-100 disabled:opacity-30 dark:text-zinc-200 dark:hover:bg-[#222228]"
+            className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-zinc-700 hover:bg-zinc-100 disabled:opacity-30 sm:h-8 sm:w-8 dark:text-zinc-200 dark:hover:bg-[#222228]"
           >
             <Undo2 className="h-4 w-4" />
           </button>
@@ -487,7 +532,7 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
             aria-label={t.editor.redo}
             disabled={future.length === 0}
             onClick={handleRedo}
-            className="flex h-8 w-8 items-center justify-center rounded-lg text-zinc-700 hover:bg-zinc-100 disabled:opacity-30 dark:text-zinc-200 dark:hover:bg-[#222228]"
+            className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-zinc-700 hover:bg-zinc-100 disabled:opacity-30 sm:h-8 sm:w-8 dark:text-zinc-200 dark:hover:bg-[#222228]"
           >
             <Redo2 className="h-4 w-4" />
           </button>
@@ -495,7 +540,7 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
           <button
             type="button"
             onClick={() => setShowExport(true)}
-            className="min-h-[34px] rounded-xl bg-cyan-600 px-3 py-1 text-xs font-bold text-white shadow-sm hover:bg-cyan-500 dark:bg-cyan-500 dark:text-zinc-950"
+            className="min-h-[34px] shrink-0 rounded-xl bg-cyan-600 px-2.5 py-1 text-xs font-bold text-white shadow-sm hover:bg-cyan-500 sm:px-3 dark:bg-cyan-500 dark:text-zinc-950"
           >
             {t.editor.exportBtn}
           </button>
@@ -566,8 +611,20 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
             <span>Text</span>
           </button>
 
+          {selectedClip && selectedClip.keyframes.length > 0 && (
+            <button
+              type="button"
+              aria-label="Previous keyframe"
+              onClick={() => handleJumpKeyframe('prev')}
+              className="flex h-8 w-7 items-center justify-center rounded-lg border border-zinc-200 text-zinc-600 hover:bg-zinc-100 dark:border-zinc-700 dark:text-zinc-300 dark:hover:bg-[#222228]"
+            >
+              <ChevronLeft className="h-3.5 w-3.5" />
+            </button>
+          )}
+
           <button
             type="button"
+            aria-label={hasKeyframeHere ? t.editor.keyframeRemove : t.editor.keyframeAdd}
             disabled={!selectedClip || selectedClip.type === 'audio'}
             onClick={handleToggleKeyframe}
             className={`inline-flex min-h-[32px] items-center gap-1 rounded-lg border px-2 text-[11px] font-semibold disabled:opacity-35 ${
@@ -580,6 +637,33 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
             <span className="hidden sm:inline">
               {hasKeyframeHere ? t.editor.keyframeRemove : t.editor.keyframeAdd}
             </span>
+          </button>
+
+          {selectedClip && selectedClip.keyframes.length > 0 && (
+            <button
+              type="button"
+              aria-label="Next keyframe"
+              onClick={() => handleJumpKeyframe('next')}
+              className="flex h-8 w-7 items-center justify-center rounded-lg border border-zinc-200 text-zinc-600 hover:bg-zinc-100 dark:border-zinc-700 dark:text-zinc-300 dark:hover:bg-[#222228]"
+            >
+              <ChevronRight className="h-3.5 w-3.5" />
+            </button>
+          )}
+
+          <button
+            type="button"
+            aria-label="Toggle Safe Zone Guides"
+            title="Toggle Safe Zone & Rule of Thirds Grid"
+            onClick={() =>
+              commitProject({ ...project, showSafeZones: !project.showSafeZones }, false)
+            }
+            className={`flex h-8 w-8 items-center justify-center rounded-lg transition-colors ${
+              project.showSafeZones
+                ? 'bg-cyan-500/15 text-cyan-600 dark:text-cyan-400'
+                : 'text-zinc-600 hover:bg-zinc-100 dark:text-zinc-300 dark:hover:bg-[#222228]'
+            }`}
+          >
+            <Grid className="h-4 w-4" />
           </button>
 
           <button
@@ -728,7 +812,7 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
       )}
 
       {/* ZONE 4B: CONTEXT-AWARE BOTTOM ACTION DOCK */}
-      <footer className="shrink-0 border-t border-zinc-200 bg-white px-2 py-1 dark:border-zinc-800 dark:bg-[#141418]">
+      <footer className="shrink-0 border-t border-zinc-200 bg-white px-2 pt-1 pb-[calc(0.25rem+env(safe-area-inset-bottom,0px))] dark:border-zinc-800 dark:bg-[#141418]">
         {selectedClip ? (
           <div className="flex items-center gap-1 overflow-x-auto no-scrollbar">
             <button

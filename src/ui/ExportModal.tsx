@@ -3,7 +3,7 @@ import { CheckCircle2, Download, Film, Share2, X } from 'lucide-react';
 import type { FpsOption, MediaAsset, Project, ResolutionPreset } from '../models/types';
 import type { TranslationDict } from '../i18n/translations';
 import { getCanvasDimensions, renderProjectFrame } from '../engine/canvasCompositor';
-import { calculateProjectDuration } from '../engine/timelineEngine';
+import { calculateProjectDuration, getMappedSourceTime } from '../engine/timelineEngine';
 import { encodeWavBlob, synthesizeSpeechPcmOffline, AI_VOICE_LIBRARY } from '../ai/offlineTtsEngine';
 import { saveExportBlobToDevice, shareExportBlobNative } from '../ai/nativeBridge';
 
@@ -23,6 +23,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
   const [resolution, setResolution] = useState<ResolutionPreset>(project.resolution);
   const [fps, setFps] = useState<FpsOption>(project.fps);
   const [audioOnly, setAudioOnly] = useState(false);
+  const [includeCaptions, setIncludeCaptions] = useState(true);
   const [progress, setProgress] = useState(0);
   const [isExporting, setIsExporting] = useState(false);
   const [exportedBlob, setExportedBlob] = useState<Blob | null>(null);
@@ -123,11 +124,18 @@ export const ExportModal: React.FC<ExportModalProps> = ({
 
     setDownloadExt('webm');
     const dims = getCanvasDimensions(project.aspectRatio);
-    const scale = resolution === '720p' ? 1 : resolution === '1080p' ? 1.5 : 2;
+    const scale = resolution === '720p' ? 1 : resolution === '1080p' ? 1.5 : resolution === '2K' ? 2 : 2.66;
     const canvas = document.createElement('canvas');
     canvas.width = Math.round(dims.width * scale);
     canvas.height = Math.round(dims.height * scale);
     const ctx = canvas.getContext('2d');
+    const exportProject: Project = includeCaptions
+      ? { ...project, showSafeZones: false }
+      : {
+          ...project,
+          showSafeZones: false,
+          clips: project.clips.filter((c) => c.type !== 'text'),
+        };
 
     if (!ctx) {
       setIsExporting(false);
@@ -190,16 +198,66 @@ export const ExportModal: React.FC<ExportModalProps> = ({
       typeof MediaRecorder !== 'undefined' && typeof canvas.captureStream === 'function';
 
     if (supportsRecorder) {
+      let audioCtxMix: AudioContext | null = null;
       try {
-        const stream = canvas.captureStream(Math.min(30, fps));
+        const videoStream = canvas.captureStream(Math.min(30, fps));
+        const AudioCtx =
+          typeof window !== 'undefined'
+            ? window.AudioContext || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext
+            : undefined;
+        const audioClips = exportProject.clips.filter((c) => c.type === 'audio' && !c.muted && c.mediaId);
+        let combinedStream: MediaStream = videoStream;
+
+        if (AudioCtx && audioClips.length > 0 && typeof AudioCtx.prototype.createMediaStreamDestination === 'function') {
+          try {
+            audioCtxMix = new AudioCtx();
+            const dest = audioCtxMix.createMediaStreamDestination();
+            let scheduledCount = 0;
+            for (const clip of audioClips) {
+              const asset = clip.mediaId ? mediaMap.get(clip.mediaId) : undefined;
+              if (!asset?.blob) continue;
+              const track = exportProject.tracks.find((tr) => tr.id === clip.trackId);
+              if (track?.muted) continue;
+              try {
+                const decoded = await audioCtxMix.decodeAudioData(await asset.blob.arrayBuffer());
+                const src = audioCtxMix.createBufferSource();
+                src.buffer = decoded;
+                src.playbackRate.value = Math.max(0.25, Math.min(4, clip.speed.rate || 1));
+                const gain = audioCtxMix.createGain();
+                gain.gain.value = Math.max(0, Math.min(2, clip.volume));
+                src.connect(gain);
+                gain.connect(dest);
+                src.start(audioCtxMix.currentTime + clip.startTime, clip.inPoint, clip.duration);
+                scheduledCount++;
+              } catch {
+                // skip undecodable audio buffer
+              }
+            }
+            if (scheduledCount > 0 && dest.stream.getAudioTracks().length > 0) {
+              combinedStream = new MediaStream([
+                ...videoStream.getVideoTracks(),
+                ...dest.stream.getAudioTracks(),
+              ]);
+            }
+          } catch {
+            // proceed with video-only stream if mixed audio unavailable
+          }
+        }
+
         const candidateTypes = [
+          'video/webm;codecs=vp9,opus',
+          'video/webm;codecs=vp8,opus',
           'video/webm;codecs=vp9',
           'video/webm;codecs=vp8',
           'video/webm',
           'video/mp4',
         ];
         const mimeType = candidateTypes.find((type) => MediaRecorder.isTypeSupported(type));
-        const recorder = mimeType ? new MediaRecorder(stream, { mimeType }) : new MediaRecorder(stream);
+        const videoBitsPerSecond =
+          resolution === '4K' ? 14_000_000 : resolution === '2K' ? 9_000_000 : resolution === '1080p' ? 5_500_000 : 3_000_000;
+        const recorder = mimeType
+          ? new MediaRecorder(combinedStream, { mimeType, videoBitsPerSecond })
+          : new MediaRecorder(combinedStream);
         const chunks: BlobPart[] = [];
         recorder.ondataavailable = (ev) => {
           if (ev.data.size > 0) chunks.push(ev.data);
@@ -210,19 +268,20 @@ export const ExportModal: React.FC<ExportModalProps> = ({
         });
 
         recorder.start();
-        const totalSteps = Math.min(45, Math.max(12, Math.round(duration * 6)));
+        const totalSteps = Math.min(180, Math.max(16, Math.round(duration * Math.min(15, fps))));
+        const stepDelayMs = Math.max(16, Math.round((duration * 1000) / totalSteps));
         for (let i = 0; i <= totalSteps; i++) {
           const tPos = (i / totalSteps) * duration;
-          for (const clip of project.clips) {
+          for (const clip of exportProject.clips) {
             if ((clip.type === 'video' || clip.type === 'overlay') && clip.mediaId) {
               const vid = mediaElements.get(clip.id) ?? mediaElements.get(clip.mediaId);
               if (vid instanceof HTMLVideoElement && tPos >= clip.startTime && tPos <= clip.startTime + clip.duration) {
-                const targetT = Math.max(0, clip.inPoint + (tPos - clip.startTime) * clip.speed.rate);
-                if (Math.abs(vid.currentTime - targetT) > 0.08) {
+                const targetT = getMappedSourceTime(clip, tPos - clip.startTime);
+                if (Math.abs(vid.currentTime - targetT) > 0.06) {
                   await new Promise<void>((res) => {
                     vid.onseeked = () => res();
                     vid.currentTime = targetT;
-                    setTimeout(res, 120);
+                    setTimeout(res, 110);
                   });
                 }
               }
@@ -230,7 +289,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
           }
 
           renderProjectFrame(ctx, canvas.width, canvas.height, {
-            project,
+            project: exportProject,
             playhead: tPos,
             selectedClipId: null,
             mediaMap,
@@ -238,16 +297,22 @@ export const ExportModal: React.FC<ExportModalProps> = ({
             hideSelectionOverlay: true,
           });
           setProgress(Math.min(96, Math.round((i / totalSteps) * 95)));
-          await new Promise((r) => setTimeout(r, 25));
+          await new Promise((r) => setTimeout(r, Math.min(45, stepDelayMs)));
         }
 
         recorder.stop();
         const finalBlob = await donePromise;
+        if (audioCtxMix) {
+          await audioCtxMix.close().catch(() => {});
+        }
         setProgress(100);
         setExportedBlob(finalBlob);
         setIsExporting(false);
         return;
       } catch {
+        if (audioCtxMix) {
+          await audioCtxMix.close().catch(() => {});
+        }
         // Fallback below
       }
     }
@@ -255,7 +320,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
     // Fallback offline frame render
     setDownloadExt('webp');
     renderProjectFrame(ctx, canvas.width, canvas.height, {
-      project,
+      project: exportProject,
       playhead: 0,
       selectedClipId: null,
       mediaMap,
@@ -294,7 +359,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
       aria-label={t.exportModal.title}
       className="fixed inset-0 z-50 flex items-end justify-center bg-black/70 p-0 backdrop-blur-sm sm:items-center sm:p-4"
     >
-      <div className="w-full max-w-md rounded-t-3xl border border-zinc-200 bg-white p-5 shadow-2xl dark:border-zinc-800 dark:bg-[#141418] sm:rounded-2xl">
+      <div className="w-full max-w-md rounded-t-3xl border border-zinc-200 bg-white p-5 pb-[calc(1.25rem+env(safe-area-inset-bottom,0px))] shadow-2xl dark:border-zinc-800 dark:bg-[#141418] sm:rounded-2xl sm:pb-5">
         <div className="mb-4 flex items-center justify-between">
           <div className="flex items-center gap-2">
             <Film className="h-5 w-5 text-cyan-500" />
@@ -310,7 +375,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
           </button>
         </div>
 
-        <div className="space-y-4 text-xs">
+        <div className="space-y-3 text-xs">
           <div>
             <p className="mb-1.5 font-semibold">{t.exportModal.resolution}</p>
             <div className="grid grid-cols-4 gap-1.5">
@@ -350,6 +415,18 @@ export const ExportModal: React.FC<ExportModalProps> = ({
               ))}
             </div>
           </div>
+
+          {!audioOnly && (
+            <label className="flex min-h-[38px] cursor-pointer items-center justify-between rounded-xl border border-zinc-200 px-3 py-2 dark:border-zinc-800">
+              <span className="font-semibold">{t.exportModal.includeCaptions}</span>
+              <input
+                type="checkbox"
+                checked={includeCaptions}
+                onChange={(e) => setIncludeCaptions(e.target.checked)}
+                className="h-4 w-4 accent-cyan-500"
+              />
+            </label>
+          )}
 
           <label className="flex min-h-[38px] cursor-pointer items-center justify-between rounded-xl border border-zinc-200 px-3 py-2 dark:border-zinc-800">
             <span className="font-semibold">{t.exportModal.audioOnly} (.WAV)</span>

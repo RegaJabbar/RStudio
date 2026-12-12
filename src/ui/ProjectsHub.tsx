@@ -1,8 +1,9 @@
-import React, { useState } from 'react';
-import { Copy, Film, FolderOpen, Pencil, Plus, Trash2, Check, X } from 'lucide-react';
+import React, { useMemo, useState } from 'react';
+import { Copy, Film, FolderOpen, Pencil, Plus, Search, Trash2, Check, X } from 'lucide-react';
 import type { AspectRatio, FpsOption, Project, ResolutionPreset } from '../models/types';
 import type { TranslationDict } from '../i18n/translations';
 import { calculateProjectDuration, formatTimecode } from '../engine/timelineEngine';
+import { ASPECT_RATIO_PRESETS } from '../engine/canvasCompositor';
 
 interface ProjectsHubProps {
   projects: Project[];
@@ -34,6 +35,17 @@ export const ProjectsHub: React.FC<ProjectsHubProps> = ({
   const [fps, setFps] = useState<FpsOption>(defaultFps);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editingTitle, setEditingTitle] = useState('');
+  const [searchQuery, setSearchQuery] = useState('');
+  const [sortBy, setSortBy] = useState<'updated' | 'name'>('updated');
+
+  const filteredProjects = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return [...projects]
+      .filter((p) => (!q ? true : p.title.toLowerCase().includes(q) || p.aspectRatio.includes(q)))
+      .sort((a, b) =>
+        sortBy === 'name' ? a.title.localeCompare(b.title) : b.updatedAt - a.updatedAt
+      );
+  }, [projects, searchQuery, sortBy]);
 
   const handleCreateSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -61,6 +73,32 @@ export const ProjectsHub: React.FC<ProjectsHubProps> = ({
           <span className="whitespace-nowrap">{t.projects.newProject}</span>
         </button>
       </div>
+
+      {/* Search & Sort Strip */}
+      {projects.length > 0 && (
+        <div className="mb-5 flex flex-wrap items-center gap-2.5">
+          <div className="relative min-w-[180px] flex-1">
+            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-zinc-400" />
+            <input
+              type="text"
+              aria-label="Search projects"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Search projects..."
+              className="min-h-[40px] w-full rounded-xl border border-zinc-200 bg-white pl-9 pr-3 text-sm text-zinc-950 outline-none focus:border-cyan-500 dark:border-zinc-800 dark:bg-[#141418] dark:text-zinc-100"
+            />
+          </div>
+          <select
+            aria-label="Sort projects"
+            value={sortBy}
+            onChange={(e) => setSortBy(e.target.value as 'updated' | 'name')}
+            className="min-h-[40px] rounded-xl border border-zinc-200 bg-white px-3 text-xs font-semibold text-zinc-800 dark:border-zinc-800 dark:bg-[#141418] dark:text-zinc-200"
+          >
+            <option value="updated">Sort: Recent</option>
+            <option value="name">Sort: Name</option>
+          </select>
+        </div>
+      )}
 
       {/* Create Project Sheet/Card */}
       {showCreate && (
@@ -105,18 +143,18 @@ export const ProjectsHub: React.FC<ProjectsHubProps> = ({
                 {t.projects.aspectRatio}
               </label>
               <div className="grid grid-cols-4 gap-1.5">
-                {(['9:16', '16:9', '1:1', '4:5'] as AspectRatio[]).map((r) => (
+                {ASPECT_RATIO_PRESETS.map((r) => (
                   <button
-                    key={r}
+                    key={r.id}
                     type="button"
-                    onClick={() => setRatio(r)}
-                    className={`min-h-[40px] rounded-lg border text-xs font-semibold transition-colors ${
-                      ratio === r
+                    onClick={() => setRatio(r.id)}
+                    className={`min-h-[38px] rounded-lg border text-xs font-semibold transition-colors ${
+                      ratio === r.id
                         ? 'border-cyan-500 bg-cyan-500/15 text-cyan-700 dark:text-cyan-300'
                         : 'border-zinc-200 bg-zinc-50 text-zinc-700 dark:border-zinc-800 dark:bg-[#222228] dark:text-zinc-300'
                     }`}
                   >
-                    {r}
+                    {r.label}
                   </button>
                 ))}
               </div>
@@ -174,14 +212,16 @@ export const ProjectsHub: React.FC<ProjectsHubProps> = ({
       )}
 
       {/* Projects List */}
-      {projects.length === 0 ? (
+      {filteredProjects.length === 0 ? (
         <div className="rounded-2xl border border-dashed border-zinc-300 bg-white/70 p-12 text-center dark:border-zinc-800 dark:bg-[#141418]">
           <Film className="mx-auto mb-3 h-10 w-10 text-zinc-400" />
-          <p className="text-sm text-zinc-600 dark:text-zinc-400">{t.projects.emptyState}</p>
+          <p className="text-sm text-zinc-600 dark:text-zinc-400">
+            {projects.length === 0 ? t.projects.emptyState : 'No matching projects found.'}
+          </p>
         </div>
       ) : (
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-          {projects.map((proj) => {
+          {filteredProjects.map((proj) => {
             const totalDur = calculateProjectDuration(proj.clips);
             const isRenaming = editingId === proj.id;
 

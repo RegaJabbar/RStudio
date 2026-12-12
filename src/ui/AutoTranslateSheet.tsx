@@ -22,6 +22,7 @@ import {
   translateTextOffline,
   type SpeechLangInput,
   type SpeechSegmentInput,
+  type SubtitleStylePresetId,
   type SupportedSpeechLang,
 } from '../ai/offlineTranslator';
 import { calculateProjectDuration, formatTimecode } from '../engine/timelineEngine';
@@ -72,6 +73,8 @@ export const AutoTranslateSheet: React.FC<AutoTranslateSheetProps> = ({
   const [includeOriginal, setIncludeOriginal] = useState(false);
   const [fontSize, setFontSize] = useState(30);
   const [fontFamily, setFontFamily] = useState('Plus Jakarta Sans');
+  const [stylePreset, setStylePreset] = useState<SubtitleStylePresetId>('cinema');
+  const [positionY, setPositionY] = useState<number>(0.3);
   const [isAnalyzing, setIsAnalyzing] = useState(false);
   const [showBatchPaste, setShowBatchPaste] = useState(false);
   const [batchScript, setBatchScript] = useState('');
@@ -183,7 +186,8 @@ export const AutoTranslateSheet: React.FC<AutoTranslateSheetProps> = ({
       includeOriginal,
       fontSize,
       fontFamily,
-      positionY: 0.3,
+      positionY,
+      stylePreset,
     });
     if (clips.length === 0) {
       onShowToast('Add at least one spoken line to generate subtitles');
@@ -333,6 +337,55 @@ export const AutoTranslateSheet: React.FC<AutoTranslateSheetProps> = ({
                 className="w-24 accent-cyan-500"
               />
             </label>
+          </div>
+
+          {/* Style Presets & Placement */}
+          <div className="mt-2 flex flex-wrap items-center justify-between gap-2 border-t border-zinc-200/80 pt-2 dark:border-zinc-800">
+            <div className="flex flex-wrap items-center gap-1">
+              {(
+                [
+                  ['cinema', 'Cinema Box'],
+                  ['yellow', 'Creator Yellow'],
+                  ['pill', 'Glass Pill'],
+                  ['outline', 'Bold Outline'],
+                ] as const
+              ).map(([id, label]) => (
+                <button
+                  key={id}
+                  type="button"
+                  onClick={() => setStylePreset(id)}
+                  className={`rounded-lg border px-2 py-1 text-[10px] font-semibold ${
+                    stylePreset === id
+                      ? 'border-cyan-500 bg-cyan-500/15 text-cyan-700 dark:text-cyan-300'
+                      : 'border-zinc-200 bg-white text-zinc-600 dark:border-zinc-700 dark:bg-[#141418] dark:text-zinc-400'
+                  }`}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+            <div className="flex items-center gap-1">
+              {(
+                [
+                  [-0.32, 'Top'],
+                  [0, 'Center'],
+                  [0.3, 'Bottom'],
+                ] as const
+              ).map(([posVal, posLabel]) => (
+                <button
+                  key={posLabel}
+                  type="button"
+                  onClick={() => setPositionY(posVal)}
+                  className={`rounded-lg border px-2 py-1 text-[10px] font-semibold ${
+                    Math.abs(positionY - posVal) < 0.05
+                      ? 'border-violet-500 bg-violet-500/15 text-violet-700 dark:text-violet-300'
+                      : 'border-zinc-200 bg-white text-zinc-600 dark:border-zinc-700 dark:bg-[#141418] dark:text-zinc-400'
+                  }`}
+                >
+                  {posLabel}
+                </button>
+              ))}
+            </div>
           </div>
         </div>
 

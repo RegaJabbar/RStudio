@@ -3,6 +3,7 @@ import { Copy, Crosshair, Pencil, RotateCw, Trash2, ZoomIn } from 'lucide-react'
 import type { Clip, MediaAsset, Project } from '../models/types';
 import { getCanvasDimensions, renderProjectFrame } from '../engine/canvasCompositor';
 import {
+  getMappedSourceTime,
   getSpeedMultiplierAtProgress,
   hitTestVisualClipAtPoint,
   type VisualHitBox,
@@ -111,16 +112,24 @@ export const InteractiveCanvas: React.FC<InteractiveCanvasProps> = ({
         const active =
           !track?.muted && playhead >= clip.startTime && playhead <= clip.startTime + clip.duration;
         if (active) {
-          const progress = clip.duration > 0 ? (playhead - clip.startTime) / clip.duration : 0;
-          const speedMult = getSpeedMultiplierAtProgress(clip.speed, progress);
+          const localTime = playhead - clip.startTime;
+          const progress = clip.duration > 0 ? localTime / clip.duration : 0;
+          const speedMult = getSpeedMultiplierAtProgress(clip.speed, progress) * (clip.speed.rate || 1);
           const targetRate = Math.max(0.25, Math.min(4, speedMult));
           if (Math.abs(el.playbackRate - targetRate) > 0.05) {
             el.playbackRate = targetRate;
           }
-          el.muted = clip.muted || Boolean(track?.muted) || clip.volume <= 0.01;
-          el.volume = Math.max(0, Math.min(1, clip.volume));
+          let envVol = clip.volume;
+          if (clip.fadeIn > 0 && localTime < clip.fadeIn) {
+            envVol *= Math.max(0, localTime / clip.fadeIn);
+          }
+          if (clip.fadeOut > 0 && clip.duration - localTime < clip.fadeOut) {
+            envVol *= Math.max(0, (clip.duration - localTime) / clip.fadeOut);
+          }
+          el.muted = clip.muted || Boolean(track?.muted) || envVol <= 0.01;
+          el.volume = Math.max(0, Math.min(1, envVol));
 
-          const targetTime = Math.max(0, clip.inPoint + (playhead - clip.startTime) * clip.speed.rate);
+          const targetTime = getMappedSourceTime(clip, localTime);
           if (Math.abs(el.currentTime - targetTime) > 0.22) {
             el.currentTime = targetTime;
           }

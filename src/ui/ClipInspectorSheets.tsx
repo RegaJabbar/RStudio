@@ -1,8 +1,8 @@
 import React from 'react';
-import { Activity, Sparkles, Upload, X } from 'lucide-react';
-import type { AspectRatio, BlendMode, Clip, MediaAsset, Project, SpeedCurvePreset, VoiceChangerPreset } from '../models/types';
-import { FILTER_PRESETS } from '../engine/canvasCompositor';
-import { createDefaultClip, detectBeatMarkers } from '../engine/timelineEngine';
+import { Activity, Grid, RotateCcw, Sparkles, Upload, X } from 'lucide-react';
+import type { BlendMode, Clip, ClipFitMode, MediaAsset, Project, SpeedCurvePreset, VoiceChangerPreset } from '../models/types';
+import { ASPECT_RATIO_PRESETS, FILTER_PRESETS } from '../engine/canvasCompositor';
+import { createDefaultAdjustments, createDefaultClip, detectBeatMarkers } from '../engine/timelineEngine';
 
 export type ActivePanelKind =
   | null
@@ -121,63 +121,120 @@ export const ClipInspectorSheets: React.FC<ClipInspectorSheetsProps> = ({
         )}
 
         {panel === 'adjust' && selectedClip && (
-          <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
-            {(
-              [
-                ['brightness', 'Brightness', -100, 100],
-                ['contrast', 'Contrast', -100, 100],
-                ['saturation', 'Saturation', -100, 100],
-                ['exposure', 'Exposure', -100, 100],
-                ['temperature', 'Temperature', -100, 100],
-                ['hue', 'Hue Shift', -180, 180],
-                ['vignette', 'Vignette', 0, 100],
-              ] as const
-            ).map(([key, label, min, max]) => (
-              <label key={key} className="flex flex-col gap-1">
-                <span className="flex justify-between">
-                  <span>{label}</span>
-                  <span className="font-mono tabular-nums">{selectedClip.adjust[key]}</span>
-                </span>
-                <input
-                  type="range"
-                  min={min}
-                  max={max}
-                  value={selectedClip.adjust[key]}
-                  onChange={(e) =>
-                    onUpdateClip(selectedClip.id, {
-                      adjust: { ...selectedClip.adjust, [key]: Number(e.target.value) },
-                    })
-                  }
-                  className="accent-cyan-500"
-                />
-              </label>
-            ))}
+          <div className="space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <button
+                type="button"
+                onClick={() => onUpdateClip(selectedClip.id, { adjust: createDefaultAdjustments() })}
+                className="inline-flex min-h-[32px] items-center gap-1 rounded-lg border border-zinc-200 px-2.5 py-1 font-semibold text-zinc-700 hover:bg-zinc-100 dark:border-zinc-700 dark:text-zinc-200 dark:hover:bg-zinc-800"
+              >
+                <RotateCcw className="h-3 w-3" />
+                <span>Reset Color Grade</span>
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  onUpdateProject({
+                    clips: project.clips.map((c) =>
+                      c.type === 'video' || c.type === 'photo'
+                        ? {
+                            ...c,
+                            adjust: { ...selectedClip.adjust },
+                            filterId: selectedClip.filterId,
+                            filterIntensity: selectedClip.filterIntensity,
+                          }
+                        : c
+                    ),
+                  })
+                }
+                className="inline-flex min-h-[32px] items-center gap-1 rounded-lg bg-cyan-600 px-3 py-1 font-semibold text-white hover:bg-cyan-500 dark:bg-cyan-500 dark:text-zinc-950"
+              >
+                <span>Apply Grade to All Video Clips</span>
+              </button>
+            </div>
+            <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
+              {(
+                [
+                  ['brightness', 'Brightness', -100, 100],
+                  ['contrast', 'Contrast', -100, 100],
+                  ['saturation', 'Saturation', -100, 100],
+                  ['exposure', 'Exposure', -100, 100],
+                  ['highlights', 'Highlights', -100, 100],
+                  ['shadows', 'Shadows', -100, 100],
+                  ['temperature', 'Temperature', -100, 100],
+                  ['hue', 'Hue Shift', -180, 180],
+                  ['sharpen', 'Sharpen', 0, 100],
+                  ['vignette', 'Vignette', 0, 100],
+                ] as const
+              ).map(([key, label, min, max]) => (
+                <label key={key} className="flex flex-col gap-1">
+                  <span className="flex justify-between">
+                    <span>{label}</span>
+                    <span className="font-mono tabular-nums">{selectedClip.adjust[key]}</span>
+                  </span>
+                  <input
+                    type="range"
+                    min={min}
+                    max={max}
+                    value={selectedClip.adjust[key]}
+                    onChange={(e) =>
+                      onUpdateClip(selectedClip.id, {
+                        adjust: { ...selectedClip.adjust, [key]: Number(e.target.value) },
+                      })
+                    }
+                    className="accent-cyan-500"
+                  />
+                </label>
+              ))}
+            </div>
           </div>
         )}
 
-        {panel === 'filters' && (
-          <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-            {FILTER_PRESETS.map((f) => {
-              const target = selectedClip || project.clips.find((c) => c.type === 'video' || c.type === 'photo');
-              const isActive = target?.filterId === f.id;
-              return (
-                <button
-                  key={f.id}
-                  type="button"
-                  disabled={!target}
-                  onClick={() => target && onUpdateClip(target.id, { filterId: f.id })}
-                  className={`min-h-[42px] rounded-xl border px-3 py-2 font-semibold ${
-                    isActive
-                      ? 'border-cyan-500 bg-cyan-500/15 text-cyan-700 dark:text-cyan-300'
-                      : 'border-zinc-200 dark:border-zinc-800'
-                  }`}
-                >
-                  {f.name}
-                </button>
-              );
-            })}
-          </div>
-        )}
+        {panel === 'filters' && (() => {
+          const target = selectedClip || project.clips.find((c) => c.type === 'video' || c.type === 'photo');
+          return (
+            <div className="space-y-3">
+              {target && (
+                <label className="flex items-center justify-between gap-3 rounded-xl border border-zinc-200 px-3 py-2 dark:border-zinc-800">
+                  <span className="font-semibold tabular-nums">
+                    Filter Intensity: {Math.round((target.filterIntensity ?? 1) * 100)}%
+                  </span>
+                  <input
+                    type="range"
+                    min={0}
+                    max={1}
+                    step={0.05}
+                    value={target.filterIntensity ?? 1}
+                    onChange={(e) =>
+                      onUpdateClip(target.id, { filterIntensity: Number(e.target.value) })
+                    }
+                    className="w-40 accent-cyan-500"
+                  />
+                </label>
+              )}
+              <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                {FILTER_PRESETS.map((f) => {
+                  const isActive = target?.filterId === f.id;
+                  return (
+                    <button
+                      key={f.id}
+                      type="button"
+                      disabled={!target}
+                      onClick={() => target && onUpdateClip(target.id, { filterId: f.id })}
+                      className={`min-h-[42px] rounded-xl border px-3 py-2 font-semibold ${
+                        isActive
+                          ? 'border-cyan-500 bg-cyan-500/15 text-cyan-700 dark:text-cyan-300'
+                          : 'border-zinc-200 dark:border-zinc-800'
+                      }`}
+                    >
+                      {f.name}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          );
+        })()}
 
         {panel === 'cutout' && selectedClip && (
           <div className="space-y-3">
@@ -480,21 +537,68 @@ export const ClipInspectorSheets: React.FC<ClipInspectorSheetsProps> = ({
         )}
 
         {panel === 'ratio' && (
-          <div className="grid grid-cols-4 gap-2">
-            {(['9:16', '16:9', '1:1', '4:5'] as AspectRatio[]).map((r) => (
+          <div className="space-y-3">
+            <div className="grid grid-cols-3 gap-2 sm:grid-cols-7">
+              {ASPECT_RATIO_PRESETS.map((preset) => (
+                <button
+                  key={preset.id}
+                  type="button"
+                  onClick={() => onUpdateProject({ aspectRatio: preset.id })}
+                  className={`flex min-h-[54px] flex-col items-center justify-center gap-0.5 rounded-xl border px-2 py-1.5 font-semibold ${
+                    project.aspectRatio === preset.id
+                      ? 'border-cyan-500 bg-cyan-500/15 text-cyan-700 dark:text-cyan-300'
+                      : 'border-zinc-200 dark:border-zinc-800'
+                  }`}
+                >
+                  <span className="text-xs font-bold tabular-nums">{preset.label}</span>
+                  <span className="text-[10px] font-medium text-zinc-500 dark:text-zinc-400">
+                    {preset.tag}
+                  </span>
+                </button>
+              ))}
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-zinc-200 bg-zinc-50 px-3 py-2 dark:border-zinc-800 dark:bg-[#09090B]">
+              <div className="flex items-center gap-1.5">
+                <span className="font-semibold text-zinc-600 dark:text-zinc-400">Framing:</span>
+                {(['cover', 'contain'] as ClipFitMode[]).map((mode) => {
+                  const activeMode = selectedClip?.fitMode ?? project.defaultFitMode ?? 'cover';
+                  return (
+                    <button
+                      key={mode}
+                      type="button"
+                      onClick={() => {
+                        if (selectedClip && (selectedClip.type === 'video' || selectedClip.type === 'photo' || selectedClip.type === 'overlay')) {
+                          onUpdateClip(selectedClip.id, { fitMode: mode });
+                        } else {
+                          onUpdateProject({ defaultFitMode: mode });
+                        }
+                      }}
+                      className={`min-h-[32px] rounded-lg border px-2.5 py-1 font-semibold capitalize ${
+                        activeMode === mode
+                          ? 'border-cyan-500 bg-cyan-500/15 text-cyan-700 dark:text-cyan-300'
+                          : 'border-zinc-200 dark:border-zinc-700'
+                      }`}
+                    >
+                      {mode === 'cover' ? 'Fill (Crop)' : 'Fit (Blur Fill)'}
+                    </button>
+                  );
+                })}
+              </div>
+
               <button
-                key={r}
                 type="button"
-                onClick={() => onUpdateProject({ aspectRatio: r })}
-                className={`min-h-[44px] rounded-xl border font-semibold ${
-                  project.aspectRatio === r
+                onClick={() => onUpdateProject({ showSafeZones: !project.showSafeZones })}
+                className={`inline-flex min-h-[32px] items-center gap-1.5 rounded-lg border px-2.5 py-1 font-semibold ${
+                  project.showSafeZones
                     ? 'border-cyan-500 bg-cyan-500/15 text-cyan-700 dark:text-cyan-300'
-                    : 'border-zinc-200 dark:border-zinc-800'
+                    : 'border-zinc-200 dark:border-zinc-700'
                 }`}
               >
-                {r}
+                <Grid className="h-3.5 w-3.5" />
+                <span>Safe Zone Guides</span>
               </button>
-            ))}
+            </div>
           </div>
         )}
 

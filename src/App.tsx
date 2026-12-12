@@ -154,6 +154,15 @@ export default function App() {
             return next;
           })
         }
+        onUpdateMediaAsset={(assetId, patch) =>
+          setMediaMap((prev) => {
+            const existing = prev.get(assetId);
+            if (!existing) return prev;
+            const next = new Map(prev);
+            next.set(assetId, { ...existing, ...patch });
+            return next;
+          })
+        }
         onAddCustomFont={(font) => {
           setCustomFonts((prev) => {
             const next = [...prev, font];
@@ -181,7 +190,7 @@ export default function App() {
 
   return (
     <div className="min-h-dvh bg-zinc-50 text-zinc-950 dark:bg-[#09090B] dark:text-zinc-100">
-      <header className="sticky top-0 z-30 border-b border-zinc-200 bg-white/90 px-4 py-3 backdrop-blur-md dark:border-zinc-800 dark:bg-[#141418]/90 sm:px-6">
+      <header className="sticky top-0 z-30 border-b border-zinc-200 bg-white/90 px-4 pb-3 pt-[calc(0.75rem+env(safe-area-inset-top,0px))] backdrop-blur-md dark:border-zinc-800 dark:bg-[#141418]/90 sm:px-6">
         <div className="mx-auto flex max-w-5xl items-center justify-between gap-4">
           <div className="flex items-center gap-2.5">
             <img

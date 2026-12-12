@@ -653,6 +653,73 @@ export function toggleKeyframeAtTime(
   };
 }
 
+/**
+ * Toggles a complete transform keyframe bundle (x, y, scaleX, scaleY, rotation, opacity)
+ * at the given localTime so dragging, scaling, rotating, or fading a layer animates smoothly.
+ */
+export function toggleTransformKeyframeBundle(
+  project: Project,
+  clipId: string,
+  localTime: number,
+  easing: EasingType = 'ease-in-out'
+): Project {
+  const snappedTime = Number(Math.max(0, localTime).toFixed(2));
+  const props: Array<'x' | 'y' | 'scaleX' | 'scaleY' | 'rotation' | 'opacity'> = [
+    'x',
+    'y',
+    'scaleX',
+    'scaleY',
+    'rotation',
+    'opacity',
+  ];
+  return {
+    ...project,
+    updatedAt: Date.now(),
+    clips: project.clips.map((c) => {
+      if (c.id !== clipId) return c;
+      const existingAtTime = c.keyframes.filter(
+        (k) => Math.abs(k.timeOffset - snappedTime) < 0.09
+      );
+      if (existingAtTime.length > 0) {
+        const removeIds = new Set(existingAtTime.map((k) => k.id));
+        return {
+          ...c,
+          keyframes: c.keyframes.filter((k) => !removeIds.has(k.id)),
+        };
+      }
+      const newKfs: Keyframe[] = props.map((prop) => ({
+        id: uid('kf'),
+        timeOffset: snappedTime,
+        property: prop,
+        value: c.transform[prop],
+        easing,
+      }));
+      return {
+        ...c,
+        keyframes: [...c.keyframes, ...newKfs].sort((a, b) => a.timeOffset - b.timeOffset),
+      };
+    }),
+  };
+}
+
+export function findAdjacentKeyframeTime(
+  clip: Clip,
+  localTime: number,
+  direction: 'prev' | 'next'
+): number | null {
+  if (clip.keyframes.length === 0) return null;
+  const times = Array.from(
+    new Set(clip.keyframes.map((k) => Number(k.timeOffset.toFixed(2))))
+  ).sort((a, b) => a - b);
+
+  if (direction === 'prev') {
+    const candidates = times.filter((t) => t < localTime - 0.06);
+    return candidates.length > 0 ? candidates[candidates.length - 1] : null;
+  }
+  const candidates = times.filter((t) => t > localTime + 0.06);
+  return candidates.length > 0 ? candidates[0] : null;
+}
+
 export function applyEasing(t: number, easing: EasingType, bezier?: [number, number, number, number]): number {
   const x = Math.min(1, Math.max(0, t));
   switch (easing) {
@@ -745,6 +812,29 @@ export function getSpeedMultiplierAtProgress(speed: SpeedConfig, progress01: num
     }
   }
   return speed.rate;
+}
+
+/**
+ * Integrates variable speed curve (or constant speed.rate) over localTime [0..duration]
+ * to produce the exact source media timestamp so speed-ramps move frames accurately.
+ */
+export function getMappedSourceTime(clip: Clip, localTime: number): number {
+  const safeLocal = Math.max(0, Math.min(clip.duration, localTime));
+  if (clip.duration <= 0) return clip.inPoint;
+  if (clip.speed.curvePreset === 'none' || clip.speed.curvePoints.length < 2) {
+    return Math.max(0, clip.inPoint + safeLocal * (clip.speed.rate || 1));
+  }
+  const steps = 16;
+  const targetProgress = safeLocal / clip.duration;
+  const dt = safeLocal / steps;
+  let integrated = 0;
+  for (let i = 0; i < steps; i++) {
+    const pMid = ((i + 0.5) / steps) * targetProgress;
+    const rateAtMid = getSpeedMultiplierAtProgress(clip.speed, pMid) * (clip.speed.rate || 1);
+    integrated += rateAtMid * dt;
+  }
+  const maxSource = Math.max(clip.inPoint + 0.1, clip.sourceDuration || clip.inPoint + clip.duration * 4);
+  return Math.max(0, Math.min(maxSource, clip.inPoint + integrated));
 }
 
 export function detectBeatMarkers(waveform: number[], duration: number): number[] {
