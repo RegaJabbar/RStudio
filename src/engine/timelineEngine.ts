@@ -1029,3 +1029,19 @@ export function formatTimecode(seconds: number): string {
   const frames = Math.floor((s % 1) * 100);
   return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}.${String(frames).padStart(2, '0')}`;
 }
+
+export function scrollLeftToPlayheadTime(
+  scrollLeft: number,
+  pxPerSec: number,
+  maxDuration: number
+): number {
+  const safeZoom = Math.max(1, pxPerSec);
+  const clampedMax = Math.max(0, maxDuration);
+  const raw = Math.max(0, Math.min(clampedMax, scrollLeft / safeZoom));
+  return Number(raw.toFixed(2));
+}
+
+export function playheadTimeToScrollLeft(playhead: number, pxPerSec: number): number {
+  return Math.max(0, playhead * Math.max(1, pxPerSec));
+}
+

@@ -25,6 +25,7 @@ import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.OutputStream;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -403,6 +404,69 @@ public class RStudioNativePlugin extends Plugin implements TextToSpeech.OnInitLi
             call.resolve(res);
         } catch (Exception ex) {
             call.reject("Could not open URL: " + ex.getMessage());
+        }
+    }
+
+    @PluginMethod
+    public void writeAppStateJson(PluginCall call) {
+        String key = call.getString("key", "");
+        String json = call.getString("json", "");
+        if (key == null || key.trim().isEmpty() || json == null) {
+            call.reject("Missing key or json");
+            return;
+        }
+        String safeKey = key.replaceAll("[^a-zA-Z0-9._-]", "_");
+        try {
+            File stateDir = new File(getContext().getFilesDir(), "rstudio_state");
+            if (!stateDir.exists()) stateDir.mkdirs();
+            File tmpFile = new File(stateDir, safeKey + ".tmp");
+            File targetFile = new File(stateDir, safeKey + ".json");
+            try (FileOutputStream fos = new FileOutputStream(tmpFile, false)) {
+                fos.write(json.getBytes(StandardCharsets.UTF_8));
+                fos.getFD().sync();
+            }
+            if (targetFile.exists()) {
+                targetFile.delete();
+            }
+            if (!tmpFile.renameTo(targetFile)) {
+                try (FileOutputStream fos = new FileOutputStream(targetFile, false)) {
+                    fos.write(json.getBytes(StandardCharsets.UTF_8));
+                    fos.getFD().sync();
+                }
+                tmpFile.delete();
+            }
+            JSObject res = new JSObject();
+            res.put("saved", true);
+            call.resolve(res);
+        } catch (Exception ex) {
+            call.reject("Failed to persist state: " + ex.getMessage());
+        }
+    }
+
+    @PluginMethod
+    public void readAppStateJson(PluginCall call) {
+        String key = call.getString("key", "");
+        if (key == null || key.trim().isEmpty()) {
+            call.reject("Missing key");
+            return;
+        }
+        String safeKey = key.replaceAll("[^a-zA-Z0-9._-]", "_");
+        try {
+            File stateDir = new File(getContext().getFilesDir(), "rstudio_state");
+            File targetFile = new File(stateDir, safeKey + ".json");
+            JSObject res = new JSObject();
+            if (!targetFile.exists()) {
+                res.put("exists", false);
+                res.put("json", "");
+                call.resolve(res);
+                return;
+            }
+            byte[] bytes = readFileBytes(targetFile);
+            res.put("exists", true);
+            res.put("json", new String(bytes, StandardCharsets.UTF_8));
+            call.resolve(res);
+        } catch (Exception ex) {
+            call.reject("Failed to read state: " + ex.getMessage());
         }
     }
 

@@ -595,7 +595,12 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
         <button
           type="button"
           aria-label={isPlaying ? 'Pause' : 'Play'}
-          onClick={() => setIsPlaying((p) => !p)}
+          onClick={() => {
+            if (!isPlaying && playhead >= totalDuration - 0.05) {
+              setPlayhead(0);
+            }
+            setIsPlaying((p) => !p);
+          }}
           className="flex h-8 w-10 items-center justify-center rounded-xl bg-zinc-900 text-white hover:bg-zinc-800 dark:bg-zinc-100 dark:text-zinc-950"
         >
           {isPlaying ? <Pause className="h-4 w-4" /> : <Play className="h-4 w-4" />}
@@ -682,6 +687,7 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
         project={project}
         playhead={playhead}
         totalDuration={totalDuration}
+        isPlaying={isPlaying}
         selectedClipId={selectedClipId}
         mediaMap={mediaMap}
         hapticsEnabled={hapticsEnabled}
@@ -732,11 +738,16 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
           onSelectClip={setSelectedClipId}
           onAddClips={handleAddClips}
           onUpdateClip={handleUpdateClip}
+          onDuplicateClip={handleDuplicateSelected}
           onDeleteClip={handleDeleteSelected}
           onAddCustomFont={onAddCustomFont}
           onDeleteCustomFont={onDeleteCustomFont}
           onSavePreset={onSaveTextPreset}
           onOpenTtsWithText={(txt) => setActiveSheet({ kind: 'textToAi', initialText: txt })}
+          onPreviewClip={(clipToPlay) => {
+            setPlayhead(clipToPlay.startTime);
+            setIsPlaying(true);
+          }}
           onShowToast={showToast}
         />
       )}

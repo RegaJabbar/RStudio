@@ -42,7 +42,7 @@ jobs:
       - name: Install dependencies
         run: |
           if [ -f package-lock.json ]; then
-            npm ci --legacy-peer-deps
+            npm ci --legacy-peer-deps || npm install --legacy-peer-deps
           else
             npm install --legacy-peer-deps
           fi
@@ -91,7 +91,11 @@ jobs:
 
       - name: Verify Signed APKs & Signature Consistency
         run: |
-          APKSIGNER="${ANDROID_HOME:-/usr/local/lib/android/sdk}/build-tools/35.0.0/apksigner"
+          ANDROID_ROOT="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          APKSIGNER="$ANDROID_ROOT/build-tools/35.0.0/apksigner"
+          if [ ! -x "$APKSIGNER" ]; then
+            APKSIGNER=$(find "$ANDROID_ROOT/build-tools" -maxdepth 2 -name apksigner | sort -V | tail -n 1)
+          fi
           "$APKSIGNER" verify --verbose --print-certs android/app/build/outputs/apk/release/app-release.apk
           "$APKSIGNER" verify --verbose --print-certs android/app/build/outputs/apk/debug/app-debug.apk
           REL_SHA=$("$APKSIGNER" verify --print-certs android/app/build/outputs/apk/release/app-release.apk | grep "Signer #1 certificate SHA-256 digest")

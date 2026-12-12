@@ -1,5 +1,5 @@
-import React, { useMemo, useState } from 'react';
-import { Copy, Film, FolderOpen, Pencil, Plus, Search, Trash2, Check, X } from 'lucide-react';
+import React, { useMemo, useRef, useState } from 'react';
+import { Copy, Film, FolderOpen, Pencil, Plus, Search, Trash2, Upload, Check, X } from 'lucide-react';
 import type { AspectRatio, FpsOption, Project, ResolutionPreset } from '../models/types';
 import type { TranslationDict } from '../i18n/translations';
 import { calculateProjectDuration, formatTimecode } from '../engine/timelineEngine';
@@ -11,7 +11,13 @@ interface ProjectsHubProps {
   defaultResolution: ResolutionPreset;
   defaultFps: FpsOption;
   onOpenProject: (projectId: string) => void;
-  onCreateProject: (title: string, ratio: AspectRatio, res: ResolutionPreset, fps: FpsOption) => void;
+  onCreateProject: (
+    title: string,
+    ratio: AspectRatio,
+    res: ResolutionPreset,
+    fps: FpsOption,
+    initialFiles?: File[]
+  ) => Promise<void> | void;
   onDuplicateProject: (projectId: string) => void;
   onDeleteProject: (projectId: string) => void;
   onRenameProject: (projectId: string, newTitle: string) => void;
@@ -37,6 +43,9 @@ export const ProjectsHub: React.FC<ProjectsHubProps> = ({
   const [editingTitle, setEditingTitle] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
   const [sortBy, setSortBy] = useState<'updated' | 'name'>('updated');
+  const [selectedFiles, setSelectedFiles] = useState<File[]>([]);
+  const [isCreating, setIsCreating] = useState(false);
+  const createMediaInputRef = useRef<HTMLInputElement | null>(null);
 
   const filteredProjects = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -47,11 +56,24 @@ export const ProjectsHub: React.FC<ProjectsHubProps> = ({
       );
   }, [projects, searchQuery, sortBy]);
 
-  const handleCreateSubmit = (e: React.FormEvent) => {
+  const handleCreateSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    onCreateProject(title || t.projects.projectNamePlaceholder, ratio, resolution, fps);
-    setTitle('');
-    setShowCreate(false);
+    if (isCreating) return;
+    setIsCreating(true);
+    try {
+      await onCreateProject(
+        title || t.projects.projectNamePlaceholder,
+        ratio,
+        resolution,
+        fps,
+        selectedFiles.length > 0 ? selectedFiles : undefined
+      );
+      setTitle('');
+      setSelectedFiles([]);
+      setShowCreate(false);
+    } finally {
+      setIsCreating(false);
+    }
   };
 
   return (
@@ -199,12 +221,71 @@ export const ProjectsHub: React.FC<ProjectsHubProps> = ({
               </select>
             </div>
 
-            <div className="flex items-end gap-2">
+            <div className="sm:col-span-2 lg:col-span-4">
+              <label className="mb-1.5 block text-xs font-medium text-zinc-700 dark:text-zinc-300">
+                {t.projects.chooseVideo}
+              </label>
+              <input
+                ref={createMediaInputRef}
+                type="file"
+                multiple
+                accept="video/*,image/*,.mp4,.mov,.webm,.mkv,.jpg,.jpeg,.png,.webp"
+                onChange={(e) => {
+                  const files = Array.from(e.target.files || []);
+                  e.target.value = '';
+                  if (files.length > 0) {
+                    setSelectedFiles((prev) => [...prev, ...files]);
+                    if (!title.trim()) {
+                      setTitle(files[0].name.replace(/\.[^.]+$/, ''));
+                    }
+                  }
+                }}
+                className="hidden"
+              />
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => createMediaInputRef.current?.click()}
+                  className="inline-flex min-h-[42px] items-center gap-2 rounded-xl border border-dashed border-cyan-500/60 bg-cyan-500/5 px-4 py-2 text-xs font-semibold text-cyan-700 hover:bg-cyan-500/15 dark:text-cyan-300"
+                >
+                  <Upload className="h-4 w-4" />
+                  <span>
+                    {selectedFiles.length > 0
+                      ? `+ Add More Media (${selectedFiles.length} chosen)`
+                      : t.projects.chooseVideoBtn}
+                  </span>
+                </button>
+                {selectedFiles.map((f, idx) => (
+                  <div
+                    key={`${f.name}_${idx}`}
+                    className="inline-flex max-w-[230px] items-center gap-1.5 rounded-xl border border-zinc-200 bg-zinc-50 px-2.5 py-1.5 text-xs dark:border-zinc-700 dark:bg-[#09090B]"
+                  >
+                    <Film className="h-3.5 w-3.5 shrink-0 text-cyan-500" />
+                    <span className="truncate font-medium text-zinc-800 dark:text-zinc-200">
+                      {f.name}
+                    </span>
+                    <button
+                      type="button"
+                      aria-label={`Remove ${f.name}`}
+                      onClick={() =>
+                        setSelectedFiles((prev) => prev.filter((_, i) => i !== idx))
+                      }
+                      className="rounded p-0.5 text-zinc-500 hover:text-rose-500"
+                    >
+                      <X className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            <div className="flex items-end gap-2 sm:col-span-2 lg:col-span-4">
               <button
                 type="submit"
-                className="min-h-[40px] flex-1 rounded-xl bg-cyan-600 px-4 py-2 text-sm font-semibold text-white hover:bg-cyan-500 dark:bg-cyan-500 dark:text-zinc-950"
+                disabled={isCreating}
+                className="min-h-[44px] flex-1 rounded-xl bg-cyan-600 px-4 py-2 text-sm font-semibold text-white hover:bg-cyan-500 disabled:opacity-60 dark:bg-cyan-500 dark:text-zinc-950"
               >
-                {t.projects.createBtn}
+                {isCreating ? 'Preparing Media...' : t.projects.createBtn}
               </button>
             </div>
           </div>

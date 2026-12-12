@@ -1,0 +1,412 @@
+import type { TextStyleConfig, TextVisualEffect } from '../models/types';
+
+export interface TextTemplatePreset {
+  id: string;
+  name: string;
+  category: string;
+  description: string;
+  sample: string;
+  style: Partial<TextStyleConfig>;
+  y?: number;
+  duration?: number;
+  inId?: string;
+  inDuration?: number;
+  outId?: string;
+  loopId?: string;
+}
+
+export interface TextStyleCardDef {
+  id: TextVisualEffect;
+  name: string;
+  subtitle: string;
+  badge?: string;
+  defaultPatch: Partial<TextStyleConfig>;
+}
+
+export interface TextAnimOptionDef {
+  id: string;
+  name: string;
+  subtitle: string;
+  kind: 'in' | 'out' | 'loop';
+  featured?: boolean;
+}
+
+export const TEXT_TEMPLATES: TextTemplatePreset[] = [
+  {
+    id: 'tpl-gaming-intro',
+    name: 'Gaming Intro',
+    category: 'Gaming',
+    description: 'Bold titles with gaming-style animation.',
+    sample: 'LEVEL UP · PRO MODE',
+    style: {
+      fontSize: 48,
+      fontWeight: 900,
+      fontFamily: 'Impact',
+      textTransform: 'uppercase',
+      letterSpacing: 2,
+      color: '#E0F2FE',
+      visualEffect: 'electric',
+      glowIntensity: 24,
+      glowColor: '#38BDF8',
+      strokeWidth: 2,
+      strokeColor: '#082F49',
+      bgOpacity: 0,
+      revealMode: 'normal',
+    },
+    y: -0.05,
+    duration: 3.5,
+    inId: 'in-shatter-reveal',
+    inDuration: 0.75,
+  },
+  {
+    id: 'tpl-subtitle-popup',
+    name: 'Subtitle Pop-up',
+    category: 'Captions',
+    description: 'Captions appear with animated emphasis.',
+    sample: 'WATCH THIS NEXT MOVE!',
+    style: {
+      fontSize: 34,
+      fontWeight: 800,
+      color: '#FDE047',
+      bgColor: '#09090B',
+      bgOpacity: 0.85,
+      bgPadding: 14,
+      bgRadius: 12,
+      strokeWidth: 2.5,
+      strokeColor: '#000000',
+      visualEffect: 'none',
+      revealMode: 'normal',
+    },
+    y: 0.28,
+    duration: 3.0,
+    inId: 'txt-pop-bounce',
+    inDuration: 0.45,
+  },
+  {
+    id: 'tpl-word-by-word',
+    name: 'Word-by-Word Captions',
+    category: 'Captions',
+    description: 'Each spoken word appears individually.',
+    sample: 'EVERY SINGLE WORD POPS IN SYNC',
+    style: {
+      fontSize: 36,
+      fontWeight: 800,
+      color: '#FFFFFF',
+      bgColor: '#09090B',
+      bgOpacity: 0.72,
+      bgRadius: 10,
+      strokeWidth: 2,
+      strokeColor: '#09090B',
+      wordHighlightColor: '#22D3EE',
+      visualEffect: 'none',
+      revealMode: 'word-by-word',
+    },
+    y: 0.26,
+    duration: 3.5,
+    inId: 'txt-word-highlight',
+    inDuration: 3.5,
+  },
+  {
+    id: 'tpl-lyrics-anim',
+    name: 'Lyrics Animation',
+    category: 'Music',
+    description: 'Animated lyrics synchronized with music.',
+    sample: 'Shining under city lights tonight',
+    style: {
+      fontSize: 33,
+      fontWeight: 700,
+      fontStyle: 'italic',
+      color: '#FCE7F3',
+      bgColor: '#09090B',
+      bgOpacity: 0.55,
+      bgRadius: 14,
+      glowIntensity: 14,
+      glowColor: '#EC4899',
+      wordHighlightColor: '#F472B6',
+      visualEffect: 'neon',
+      revealMode: 'lyrics',
+    },
+    y: 0.24,
+    duration: 4.0,
+    inId: 'txt-word-highlight',
+    inDuration: 4.0,
+  },
+  {
+    id: 'tpl-minimalist-titles',
+    name: 'Minimalist Titles',
+    category: 'Minimal',
+    description: 'Clean, elegant text with subtle movement.',
+    sample: 'CHAPTER ONE · SILENCE',
+    style: {
+      fontSize: 32,
+      fontWeight: 500,
+      letterSpacing: 5,
+      color: '#F4F4F5',
+      strokeWidth: 0,
+      bgOpacity: 0,
+      shadowOpacity: 0.35,
+      shadowBlur: 6,
+      visualEffect: 'none',
+      revealMode: 'normal',
+    },
+    y: 0,
+    duration: 3.5,
+    inId: 'in-blur-in',
+    inDuration: 0.7,
+    outId: 'txt-fade-out',
+  },
+  {
+    id: 'tpl-cinematic-trailer',
+    name: 'Cinematic Trailer Titles',
+    category: 'Cinema',
+    description: 'Dramatic large-scale movie-style typography.',
+    sample: 'THE FINAL HORIZON',
+    style: {
+      fontSize: 44,
+      fontWeight: 800,
+      fontFamily: 'Georgia',
+      textTransform: 'uppercase',
+      letterSpacing: 6,
+      color: '#E2E8F0',
+      strokeWidth: 0.5,
+      strokeColor: '#0F172A',
+      bgOpacity: 0,
+      shadowOpacity: 0.85,
+      shadowBlur: 18,
+      visualEffect: 'metallic-3d',
+      revealMode: 'normal',
+    },
+    y: 0,
+    duration: 4.0,
+    inId: 'in-smoke-reveal',
+    inDuration: 1.0,
+  },
+  {
+    id: 'tpl-retro-text',
+    name: 'Retro Text',
+    category: 'Vintage',
+    description: 'Vintage typography and nostalgic effects.',
+    sample: 'SUMMER 1994',
+    style: {
+      fontSize: 46,
+      fontWeight: 900,
+      fontFamily: 'Georgia',
+      fontStyle: 'italic',
+      color: '#FDE047',
+      strokeWidth: 2.5,
+      strokeColor: '#451A03',
+      bgOpacity: 0,
+      visualEffect: 'retro',
+      curveRadius: 24,
+      revealMode: 'normal',
+    },
+    y: -0.06,
+    duration: 3.5,
+    inId: 'in-elastic-in',
+    inDuration: 0.65,
+  },
+  {
+    id: 'tpl-news-headlines',
+    name: 'News Headlines',
+    category: 'Broadcast',
+    description: 'Breaking-news-style animated headlines.',
+    sample: 'BREAKING NEWS · LIVE UPDATE',
+    style: {
+      fontSize: 28,
+      fontWeight: 800,
+      textTransform: 'uppercase',
+      letterSpacing: 1.5,
+      color: '#FFFFFF',
+      bgColor: '#18181B',
+      bgOpacity: 0.92,
+      bgPadding: 14,
+      bgRadius: 4,
+      strokeWidth: 0,
+      alignment: 'left',
+      visualEffect: 'none',
+      revealMode: 'normal',
+    },
+    y: 0.28,
+    duration: 4.0,
+    inId: 'txt-slide-reveal',
+    inDuration: 0.5,
+  },
+  {
+    id: 'tpl-lower-thirds',
+    name: 'Lower Thirds',
+    category: 'Broadcast',
+    description: 'Professional name and information bars.',
+    sample: 'REGA JABBAR',
+    style: {
+      fontSize: 30,
+      fontWeight: 700,
+      color: '#F8FAFC',
+      bgColor: '#0F172A',
+      bgOpacity: 0.88,
+      bgPadding: 16,
+      bgRadius: 6,
+      strokeWidth: 0,
+      alignment: 'left',
+      bilingualText: 'CREATOR · RSTUDIO DIRECTOR',
+      visualEffect: 'none',
+      revealMode: 'normal',
+    },
+    y: 0.3,
+    duration: 4.0,
+    inId: 'in-mask-expansion',
+    inDuration: 0.6,
+  },
+  {
+    id: 'tpl-scrolling-credits',
+    name: 'Scrolling Credits',
+    category: 'Cinema',
+    description: 'Film-style ending credits.',
+    sample: 'DIRECTED BY REGA JABBAR\nEDITED IN RSTUDIO 0.4.0\nTHANKS FOR WATCHING',
+    style: {
+      fontSize: 26,
+      fontWeight: 600,
+      letterSpacing: 2,
+      lineHeight: 1.5,
+      color: '#F4F4F5',
+      bgOpacity: 0,
+      strokeWidth: 0,
+      alignment: 'center',
+      visualEffect: 'none',
+      revealMode: 'credits',
+    },
+    y: 0,
+    duration: 6.0,
+    inId: 'in-fade-in',
+    inDuration: 0.5,
+  },
+];
+
+export const TEXT_STYLE_CARDS: TextStyleCardDef[] = [
+  {
+    id: 'none',
+    name: 'Clean',
+    subtitle: 'Crisp studio fill & stroke',
+    defaultPatch: { visualEffect: 'none', glowIntensity: 0 },
+  },
+  {
+    id: 'neon',
+    name: 'Neon Glow',
+    subtitle: 'Radiant ambient neon halo',
+    defaultPatch: { visualEffect: 'neon', glowIntensity: 20, glowColor: '#06B6D4', color: '#E0F2FE' },
+  },
+  {
+    id: 'neon-outline',
+    name: 'Neon Outline',
+    subtitle: 'Glowing letter outlines.',
+    badge: '9',
+    defaultPatch: {
+      visualEffect: 'neon-outline',
+      glowIntensity: 22,
+      glowColor: '#22D3EE',
+      strokeWidth: 2,
+      color: '#22D3EE',
+    },
+  },
+  {
+    id: 'electric',
+    name: 'Electric Text',
+    subtitle: 'Lightning and electrical energy.',
+    badge: '10',
+    defaultPatch: {
+      visualEffect: 'electric',
+      glowIntensity: 24,
+      glowColor: '#38BDF8',
+      color: '#E0F2FE',
+      strokeWidth: 1.5,
+      strokeColor: '#0284C7',
+    },
+  },
+  {
+    id: 'holographic',
+    name: 'Holographic',
+    subtitle: 'Rainbow reflective surfaces.',
+    badge: '11',
+    defaultPatch: {
+      visualEffect: 'holographic',
+      glowIntensity: 10,
+      glowColor: '#A78BFA',
+      strokeWidth: 0.5,
+      strokeColor: '#FFFFFF',
+    },
+  },
+  {
+    id: 'led',
+    name: 'LED Text',
+    subtitle: 'Digital illuminated lettering.',
+    badge: '12',
+    defaultPatch: {
+      visualEffect: 'led',
+      glowIntensity: 18,
+      glowColor: '#F59E0B',
+      color: '#FDE047',
+      bgColor: '#09090B',
+      bgOpacity: 0.78,
+      strokeWidth: 0,
+    },
+  },
+  {
+    id: 'metallic-3d',
+    name: 'Metallic 3D',
+    subtitle: 'Chrome gradient bevel & depth',
+    defaultPatch: { visualEffect: 'metallic-3d', glowIntensity: 0, color: '#E2E8F0' },
+  },
+  {
+    id: 'glitch',
+    name: 'RGB Glitch',
+    subtitle: 'Chromatic cyan/magenta split',
+    defaultPatch: { visualEffect: 'glitch', glowIntensity: 6, glowColor: '#EC4899' },
+  },
+  {
+    id: 'retro',
+    name: 'Retro Shadow',
+    subtitle: 'Stacked warm vintage drop',
+    defaultPatch: { visualEffect: 'retro', color: '#FDE047', strokeWidth: 2.5, strokeColor: '#451A03' },
+  },
+  {
+    id: 'outline-reveal',
+    name: 'Outline Only',
+    subtitle: 'Minimalist hollow stroke',
+    defaultPatch: { visualEffect: 'outline-reveal', glowIntensity: 0 },
+  },
+];
+
+export const TEXT_IN_ANIMATIONS: TextAnimOptionDef[] = [
+  { id: 'in-rotate-in', name: 'Rotate In', subtitle: 'Text rotates into view.', kind: 'in', featured: true },
+  { id: 'in-flip-in', name: 'Flip In', subtitle: 'Text flips into the frame.', kind: 'in', featured: true },
+  { id: 'txt-typewriter', name: 'Typewriter', subtitle: 'Letters appear one by one.', kind: 'in', featured: true },
+  { id: 'in-blur-in', name: 'Blur In', subtitle: 'Text transitions from blurred to sharp.', kind: 'in', featured: true },
+  { id: 'in-flicker-in', name: 'Flicker In', subtitle: 'Text flashes several times before appearing.', kind: 'in', featured: true },
+  { id: 'in-flash-in', name: 'Flash In', subtitle: 'A bright flash introduces the text.', kind: 'in', featured: true },
+  { id: 'in-glitch-in', name: 'Glitch In', subtitle: 'Text appears with digital distortion.', kind: 'in', featured: true },
+  { id: 'in-shatter-reveal', name: 'Shatter Reveal', subtitle: 'Text forms from scattered fragments.', kind: 'in', featured: true },
+  { id: 'in-particle-reveal', name: 'Particle Reveal', subtitle: 'Text forms from flying particles.', kind: 'in', featured: true },
+  { id: 'in-smoke-reveal', name: 'Smoke Reveal', subtitle: 'Text emerges through smoke.', kind: 'in', featured: true },
+  { id: 'in-light-sweep', name: 'Light Sweep In', subtitle: 'A light sweep reveals the letters.', kind: 'in', featured: true },
+  { id: 'in-mask-expansion', name: 'Mask Expansion', subtitle: 'A growing mask reveals the text.', kind: 'in', featured: true },
+  { id: 'txt-pop-bounce', name: 'Pop Bounce', subtitle: 'Snappy spring scale pop.', kind: 'in' },
+  { id: 'txt-word-highlight', name: 'Word Highlight', subtitle: 'Audio-synced active word color.', kind: 'in' },
+  { id: 'txt-slide-reveal', name: 'Mask Slide', subtitle: 'Clean horizontal clip wipe.', kind: 'in' },
+  { id: 'in-fade-in', name: 'Fade In', subtitle: 'Gentle opacity entrance.', kind: 'in' },
+];
+
+export const TEXT_OUT_ANIMATIONS: TextAnimOptionDef[] = [
+  { id: 'txt-fade-out', name: 'Dissolve Out', subtitle: 'Fade out with upward drift.', kind: 'out' },
+  { id: 'out-blur-out', name: 'Blur Out', subtitle: 'Optical defocus dissolve.', kind: 'out' },
+  { id: 'out-glitch-out', name: 'Glitch Out', subtitle: 'Digital chromatic tear exit.', kind: 'out' },
+  { id: 'out-pop-out', name: 'Pop Out', subtitle: 'Quick shrink exit.', kind: 'out' },
+  { id: 'out-slide-left', name: 'Slide Left', subtitle: 'Exit left off screen.', kind: 'out' },
+  { id: 'out-slide-down', name: 'Slide Down', subtitle: 'Drop below frame.', kind: 'out' },
+];
+
+export const TEXT_LOOP_ANIMATIONS: TextAnimOptionDef[] = [
+  { id: 'loop-pulse', name: 'Pulse', subtitle: 'Heartbeat scale rhythm.', kind: 'loop' },
+  { id: 'loop-float', name: 'Floating', subtitle: 'Weightless hover drift.', kind: 'loop' },
+  { id: 'loop-flicker', name: 'Neon Flicker', subtitle: 'Subtle electrical hum.', kind: 'loop' },
+  { id: 'loop-shake', name: 'Vibrate', subtitle: 'High-energy micro tremor.', kind: 'loop' },
+  { id: 'loop-swing', name: 'Pendulum', subtitle: 'Gentle tilt swing.', kind: 'loop' },
+];

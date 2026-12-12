@@ -36,6 +36,8 @@ interface RStudioNativePluginContract {
     mimeType: string;
   }): Promise<{ shared: boolean }>;
   openExternalUrl(opts: { url: string }): Promise<{ opened: boolean }>;
+  writeAppStateJson(opts: { key: string; json: string }): Promise<{ saved: boolean }>;
+  readAppStateJson(opts: { key: string }): Promise<{ exists: boolean; json: string }>;
 }
 
 const RStudioNative = registerPlugin<RStudioNativePluginContract>('RStudioNative');
@@ -229,6 +231,26 @@ export async function openExternalUrlNative(url: string): Promise<boolean> {
     }
   }
   return false;
+}
+
+export async function writeNativeAppState(key: string, json: string): Promise<boolean> {
+  if (!isAndroidNativeApp()) return false;
+  try {
+    const res = await RStudioNative.writeAppStateJson({ key, json });
+    return Boolean(res?.saved);
+  } catch {
+    return false;
+  }
+}
+
+export async function readNativeAppState(key: string): Promise<string | null> {
+  if (!isAndroidNativeApp()) return null;
+  try {
+    const res = await RStudioNative.readAppStateJson({ key });
+    return res?.exists ? res.json : null;
+  } catch {
+    return null;
+  }
 }
 
 async function extractWavDurationAndWaveform(

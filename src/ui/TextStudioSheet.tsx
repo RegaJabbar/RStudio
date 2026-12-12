@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlignCenter,
   AlignLeft,
@@ -7,21 +7,25 @@ import {
   BookmarkPlus,
   Captions,
   Check,
+  Copy,
   Italic,
   Languages,
+  LayoutTemplate,
   Mic,
-  Music,
+  Play,
   Plus,
   Sparkles,
   Trash2,
   Type,
   Upload,
+  Wand2,
 } from 'lucide-react';
 import type {
   BlendMode,
   Clip,
   CustomFontAsset,
   CustomTextPreset,
+  TextRevealMode,
   TextStyleConfig,
   TextVisualEffect,
 } from '../models/types';
@@ -36,6 +40,14 @@ import {
   uid,
 } from '../engine/timelineEngine';
 import { importCustomFontFile } from '../engine/mediaImport';
+import {
+  TEXT_IN_ANIMATIONS,
+  TEXT_LOOP_ANIMATIONS,
+  TEXT_OUT_ANIMATIONS,
+  TEXT_STYLE_CARDS,
+  TEXT_TEMPLATES,
+  type TextTemplatePreset,
+} from '../engine/textCatalog';
 
 interface TextStudioSheetProps {
   t: TranslationDict;
@@ -49,69 +61,15 @@ interface TextStudioSheetProps {
   onSelectClip: (clipId: string) => void;
   onAddClips: (clips: Clip[]) => void;
   onUpdateClip: (clipId: string, patch: Partial<Clip>, recordHistory?: boolean) => void;
+  onDuplicateClip?: (clipId: string) => void;
   onDeleteClip: (clipId: string) => void;
   onAddCustomFont: (font: CustomFontAsset) => void;
   onDeleteCustomFont: (fontId: string) => void;
   onSavePreset: (preset: CustomTextPreset) => void;
   onOpenTtsWithText: (text: string) => void;
+  onPreviewClip?: (clip: Clip) => void;
   onShowToast?: (msg: string) => void;
 }
-
-const TEXT_TEMPLATES: Array<{
-  id: string;
-  name: string;
-  category: string;
-  sample: string;
-  style: Partial<TextStyleConfig>;
-  y?: number;
-  inId?: string;
-}> = [
-  {
-    id: 'tpl-title-hook',
-    name: 'Bold Hook Card',
-    category: 'Social Hook',
-    sample: 'WAIT FOR THE ENDING',
-    style: { fontSize: 46, fontWeight: 800, color: '#FFFFFF', bgColor: '#06B6D4', bgOpacity: 0.9, bgRadius: 12, strokeWidth: 0 },
-    y: -0.22,
-    inId: 'txt-pop-bounce',
-  },
-  {
-    id: 'tpl-lower-third',
-    name: 'Broadcast Lower Third',
-    category: 'Lower Third',
-    sample: 'REGA JABBAR · DIRECTOR',
-    style: { fontSize: 30, fontWeight: 700, color: '#F8FAFC', bgColor: '#141418', bgOpacity: 0.85, bgRadius: 6, strokeWidth: 0 },
-    y: 0.3,
-    inId: 'txt-slide-reveal',
-  },
-  {
-    id: 'tpl-neon-badge',
-    name: 'Cyber Neon Badge',
-    category: 'Badge',
-    sample: 'RSTUDIO 60FPS',
-    style: { fontSize: 38, fontWeight: 800, color: '#22D3EE', visualEffect: 'neon', glowIntensity: 20, glowColor: '#06B6D4', strokeWidth: 1.5, strokeColor: '#083344' },
-    y: 0,
-    inId: 'in-glitch-in',
-  },
-  {
-    id: 'tpl-kinetic-doc',
-    name: 'Documentary Minimal',
-    category: 'Title Card',
-    sample: 'CHAPTER ONE: ORIGINS',
-    style: { fontSize: 34, fontWeight: 600, letterSpacing: 4, color: '#F4F4F5', strokeWidth: 0, bgOpacity: 0 },
-    y: 0,
-    inId: 'txt-typewriter',
-  },
-  {
-    id: 'tpl-retro-pop',
-    name: 'Retro Comic Pop',
-    category: 'Kinetic',
-    sample: 'LEVEL UP!',
-    style: { fontSize: 52, fontWeight: 900, color: '#FDE047', visualEffect: 'retro', strokeWidth: 3, strokeColor: '#09090B', curveRadius: 35 },
-    y: -0.1,
-    inId: 'in-elastic-in',
-  },
-];
 
 const QUICK_SWATCHES = ['#FFFFFF', '#22D3EE', '#FDE047', '#F472B6', '#A78BFA', '#34D399', '#FB923C', '#09090B'];
 
@@ -123,6 +81,51 @@ const BUILTIN_FONTS = [
   'Trebuchet MS',
   'JetBrains Mono',
 ];
+
+function getStylePreviewCss(effectId: TextVisualEffect, color = '#FFFFFF'): React.CSSProperties {
+  switch (effectId) {
+    case 'neon':
+      return { color: '#E0F2FE', textShadow: '0 0 10px #06B6D4, 0 0 18px #22D3EE' };
+    case 'neon-outline':
+      return {
+        color: 'transparent',
+        WebkitTextStroke: '1.4px #22D3EE',
+        textShadow: '0 0 10px rgba(34,211,238,0.85)',
+      };
+    case 'electric':
+      return {
+        color: '#E0F2FE',
+        textShadow: '0 0 8px #38BDF8, -2px -1px 4px #7DD3FC, 2px 1px 6px #0284C7',
+      };
+    case 'holographic':
+      return {
+        backgroundImage: 'linear-gradient(110deg, #22D3EE, #A78BFA, #F472B6, #FDE047, #34D399)',
+        WebkitBackgroundClip: 'text',
+        color: 'transparent',
+      };
+    case 'led':
+      return {
+        color: '#FDE047',
+        textShadow: '0 0 8px #F59E0B',
+        letterSpacing: '0.12em',
+      };
+    case 'metallic-3d':
+      return {
+        backgroundImage: 'linear-gradient(180deg, #FFFFFF 0%, #94A3B8 55%, #F8FAFC 100%)',
+        WebkitBackgroundClip: 'text',
+        color: 'transparent',
+        filter: 'drop-shadow(1px 2px 0px #1E293B)',
+      };
+    case 'glitch':
+      return { color: '#FFFFFF', textShadow: '-2px 0 #06B6D4, 2px 0 #EC4899' };
+    case 'retro':
+      return { color: '#FDE047', textShadow: '2px 2px 0 #D97706, 4px 4px 0 #78350F' };
+    case 'outline-reveal':
+      return { color: 'transparent', WebkitTextStroke: '1.3px #F4F4F5' };
+    default:
+      return { color };
+  }
+}
 
 export const TextStudioSheet: React.FC<TextStudioSheetProps> = ({
   t,
@@ -136,17 +139,21 @@ export const TextStudioSheet: React.FC<TextStudioSheetProps> = ({
   onSelectClip,
   onAddClips,
   onUpdateClip,
+  onDuplicateClip,
   onDeleteClip,
   onAddCustomFont,
   onDeleteCustomFont,
   onSavePreset,
   onOpenTtsWithText,
+  onPreviewClip,
   onShowToast,
 }) => {
   const [subTab, setSubTab] = useState<
-    'add' | 'style' | 'templates' | 'captions' | 'anim' | 'fonts'
+    'add' | 'templates' | 'style' | 'anim' | 'captions' | 'fonts'
   >('add');
 
+  const [animSection, setAnimSection] = useState<'in' | 'out' | 'loop'>('in');
+  const [templateCat, setTemplateCat] = useState<string>('All');
   const [newText, setNewText] = useState('');
   const [captionInput, setCaptionInput] = useState('');
   const [bilingualTarget, setBilingualTarget] = useState<'none' | 'ar' | 'ckb' | 'es' | 'fr' | 'tr'>('ar');
@@ -156,19 +163,25 @@ export const TextStudioSheet: React.FC<TextStudioSheetProps> = ({
   const editTextareaRef = useRef<HTMLTextAreaElement | null>(null);
 
   useEffect(() => {
-    if (!selectedTextClip && (subTab === 'style' || subTab === 'anim')) {
-      setSubTab('add');
-    }
-  }, [selectedTextClip, subTab]);
-
-  // Auto-focus live text editor when opening or selecting a text layer
-  useEffect(() => {
     if (selectedTextClip && subTab === 'add' && editTextareaRef.current) {
       editTextareaRef.current.focus();
     }
   }, [selectedTextClip?.id, subTab]);
 
   const style = selectedTextClip?.textStyle || createDefaultTextStyle();
+
+  const templateCategories = useMemo(
+    () => ['All', ...Array.from(new Set(TEXT_TEMPLATES.map((tpl) => tpl.category)))],
+    []
+  );
+
+  const visibleTemplates = useMemo(
+    () =>
+      templateCat === 'All'
+        ? TEXT_TEMPLATES
+        : TEXT_TEMPLATES.filter((tpl) => tpl.category === templateCat),
+    [templateCat]
+  );
 
   const updateStyle = (patch: Partial<TextStyleConfig>) => {
     if (!selectedTextClip) return;
@@ -181,27 +194,104 @@ export const TextStudioSheet: React.FC<TextStudioSheetProps> = ({
     rawText: string,
     customStyle?: Partial<TextStyleConfig>,
     posY = 0,
-    inId?: string
+    inId?: string,
+    inDur = 0.6,
+    duration = 3.5,
+    outId?: string,
+    loopId?: string
   ) => {
     const clean = rawText.trim() || 'Tap to Edit Text';
+    const baseAnim = createDefaultAnimation();
     const clip = createDefaultClip({
       trackId: 'track_text',
       type: 'text',
-      name: clean.slice(0, 18),
+      name: clean.split('\n')[0].slice(0, 18),
       startTime: Number(playhead.toFixed(2)),
-      duration: 3.5,
+      duration,
+      sourceDuration: Math.max(duration, 12),
       textContent: clean,
       transform: { x: 0, y: posY, scaleX: 1, scaleY: 1, rotation: 0, opacity: 1 },
       textStyle: { ...createDefaultTextStyle(), ...customStyle },
-      animation: inId ? { ...createDefaultAnimation(), inId, inDuration: 0.5 } : createDefaultAnimation(),
-      captionsWords: buildWordTimings(clean, 3.5),
+      animation: {
+        ...baseAnim,
+        inId: inId ?? baseAnim.inId,
+        inDuration: inDur,
+        outId: outId ?? baseAnim.outId,
+        loopId: loopId ?? baseAnim.loopId,
+      },
+      captionsWords: buildWordTimings(clean, duration),
     });
     onAddClips([clip]);
     setNewText('');
+    return clip;
   };
 
-  const handleApplyTemplate = (tpl: (typeof TEXT_TEMPLATES)[number]) => {
-    addNewTextClip(tpl.sample, { ...tpl.style, templateId: tpl.id }, tpl.y ?? 0, tpl.inId);
+  const handleApplyTemplate = (tpl: TextTemplatePreset, mode: 'new' | 'apply-style') => {
+    if (mode === 'apply-style' && selectedTextClip) {
+      onUpdateClip(selectedTextClip.id, {
+        textStyle: { ...createDefaultTextStyle(), ...tpl.style, templateId: tpl.id },
+        transform: { ...selectedTextClip.transform, y: tpl.y ?? selectedTextClip.transform.y },
+        animation: {
+          ...selectedTextClip.animation,
+          inId: tpl.inId ?? selectedTextClip.animation.inId,
+          inDuration: tpl.inDuration ?? selectedTextClip.animation.inDuration,
+          outId: tpl.outId ?? selectedTextClip.animation.outId,
+          loopId: tpl.loopId ?? selectedTextClip.animation.loopId,
+        },
+      });
+      onShowToast?.(`Applied "${tpl.name}" template to selected text`);
+      return;
+    }
+
+    const created = addNewTextClip(
+      tpl.sample,
+      { ...tpl.style, templateId: tpl.id },
+      tpl.y ?? 0,
+      tpl.inId,
+      tpl.inDuration ?? 0.6,
+      tpl.duration ?? 3.5,
+      tpl.outId,
+      tpl.loopId
+    );
+    onShowToast?.(`Added "${tpl.name}" template`);
+    if (created) {
+      setSubTab('add');
+    }
+  };
+
+  const handleApplyVisualEffect = (effectId: TextVisualEffect) => {
+    const card = TEXT_STYLE_CARDS.find((c) => c.id === effectId);
+    if (!card) return;
+    if (selectedTextClip) {
+      updateStyle(card.defaultPatch);
+      onShowToast?.(`Style: ${card.name}`);
+    } else {
+      addNewTextClip(newText || card.name.toUpperCase(), card.defaultPatch);
+      onShowToast?.(`Added text with ${card.name}`);
+    }
+  };
+
+  const handleApplyAnimationOption = (
+    animId: string | undefined,
+    kind: 'in' | 'out' | 'loop'
+  ) => {
+    let target = selectedTextClip;
+    if (!target) {
+      target = addNewTextClip(newText || 'Animated Title', undefined, 0, kind === 'in' ? animId : undefined);
+      setSubTab('anim');
+      onShowToast?.('Added new text clip with animation');
+      return;
+    }
+    const nextAnim = { ...target.animation };
+    if (kind === 'in') nextAnim.inId = animId;
+    else if (kind === 'out') nextAnim.outId = animId;
+    else nextAnim.loopId = animId;
+
+    const updatedClip = { ...target, animation: nextAnim };
+    onUpdateClip(target.id, { animation: nextAnim });
+    if (animId && onPreviewClip) {
+      onPreviewClip(updatedClip);
+    }
   };
 
   const handleGenerateCaptions = (mode: 'captions' | 'lyrics') => {
@@ -219,8 +309,9 @@ export const TextStudioSheet: React.FC<TextStudioSheetProps> = ({
           ...createDefaultTextStyle(),
           fontSize: 32,
           bgColor: '#09090B',
-          bgOpacity: 0.65,
+          bgOpacity: 0.68,
           wordHighlightColor: mode === 'lyrics' ? '#F472B6' : '#22D3EE',
+          revealMode: mode === 'lyrics' ? 'lyrics' : 'normal',
           bilingualText: bilingualTarget !== 'none' ? translateCaptionOffline(b.text, bilingualTarget) : undefined,
         },
         animation: {
@@ -232,6 +323,7 @@ export const TextStudioSheet: React.FC<TextStudioSheetProps> = ({
       })
     );
     onAddClips(clips);
+    onShowToast?.(`Generated ${clips.length} offline ${mode}`);
   };
 
   const handleFontUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -263,8 +355,7 @@ export const TextStudioSheet: React.FC<TextStudioSheetProps> = ({
   };
 
   return (
-    <div className="flex max-h-[43dvh] shrink-0 flex-col overflow-hidden border-t border-zinc-200 bg-white dark:border-zinc-800 dark:bg-[#141418]">
-      {/* Hidden font file picker shared by inline shortcut & Fonts tab */}
+    <div className="flex max-h-[46dvh] shrink-0 flex-col overflow-hidden border-t border-zinc-200 bg-white dark:border-zinc-800 dark:bg-[#141418]">
       <input
         ref={fontFileInputRef}
         type="file"
@@ -280,11 +371,11 @@ export const TextStudioSheet: React.FC<TextStudioSheetProps> = ({
           {(
             [
               { id: 'add', label: selectedTextClip ? 'Edit Text' : t.textSuite.addText, icon: Type },
+              { id: 'templates', label: `${t.textSuite.templates} (${TEXT_TEMPLATES.length})`, icon: LayoutTemplate },
               { id: 'style', label: t.textSuite.styling, icon: Sparkles },
-              { id: 'fonts', label: 'Install Fonts', icon: Upload },
-              { id: 'templates', label: t.textSuite.templates, icon: Plus },
+              { id: 'anim', label: t.textSuite.animations, icon: Wand2 },
               { id: 'captions', label: t.textSuite.autoCaptions, icon: Captions },
-              { id: 'anim', label: t.textSuite.animations, icon: Music },
+              { id: 'fonts', label: 'Install Fonts', icon: Upload },
             ] as const
           ).map((tab) => {
             const Icon = tab.icon;
@@ -316,7 +407,7 @@ export const TextStudioSheet: React.FC<TextStudioSheetProps> = ({
         </button>
       </div>
 
-      {/* Quick Text Layer Switcher Bar (makes jumping between added texts effortless) */}
+      {/* Quick Text Layer Switcher Bar */}
       {textClips.length > 0 && (
         <div className="flex shrink-0 items-center gap-1.5 overflow-x-auto border-b border-zinc-100 bg-zinc-50/70 px-3 py-1.5 text-[11px] no-scrollbar dark:border-zinc-800/80 dark:bg-[#09090B]/60">
           <span className="shrink-0 font-semibold text-zinc-500">Layers:</span>
@@ -354,14 +445,22 @@ export const TextStudioSheet: React.FC<TextStudioSheetProps> = ({
           <div className="space-y-3">
             {selectedTextClip ? (
               <div className="space-y-2.5 rounded-xl border border-cyan-500/35 bg-cyan-500/5 p-2.5">
-                <div className="flex items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
                   <span className="font-semibold text-cyan-700 dark:text-cyan-300">
                     Editing: {selectedTextClip.name}
                   </span>
                   <div className="flex items-center gap-1.5">
-                    <span className="hidden text-[10px] text-zinc-500 sm:inline">
-                      Drag on preview to move anywhere
-                    </span>
+                    {onDuplicateClip && (
+                      <button
+                        type="button"
+                        aria-label="Duplicate selected text"
+                        onClick={() => onDuplicateClip(selectedTextClip.id)}
+                        className="inline-flex items-center gap-1 rounded-lg border border-zinc-300 bg-white px-2 py-0.5 text-[11px] font-semibold text-zinc-700 hover:border-cyan-500 dark:border-zinc-700 dark:bg-[#09090B] dark:text-zinc-200"
+                      >
+                        <Copy className="h-3 w-3" />
+                        <span>Duplicate</span>
+                      </button>
+                    )}
                     <button
                       type="button"
                       aria-label="Delete selected text"
@@ -375,21 +474,47 @@ export const TextStudioSheet: React.FC<TextStudioSheetProps> = ({
                 </div>
 
                 {/* Live Inline Text Editor */}
-                <textarea
-                  ref={editTextareaRef}
-                  rows={2}
-                  aria-label="Edit selected text content"
-                  value={selectedTextClip.textContent || ''}
-                  onChange={(e) =>
-                    onUpdateClip(selectedTextClip.id, {
-                      textContent: e.target.value,
-                      name: (e.target.value || 'Text').slice(0, 18),
-                      captionsWords: buildWordTimings(e.target.value, selectedTextClip.duration),
-                    })
-                  }
-                  placeholder="Type or edit text here..."
-                  className="w-full rounded-xl border border-zinc-300 bg-white p-2.5 text-sm font-medium text-zinc-950 focus:border-cyan-500 focus:outline-none dark:border-zinc-700 dark:bg-[#09090B] dark:text-zinc-100"
-                />
+                <div className="grid gap-2 sm:grid-cols-3">
+                  <textarea
+                    ref={editTextareaRef}
+                    rows={2}
+                    aria-label="Edit selected text content"
+                    value={selectedTextClip.textContent || ''}
+                    onChange={(e) =>
+                      onUpdateClip(selectedTextClip.id, {
+                        textContent: e.target.value,
+                        name: (e.target.value.split('\n')[0] || 'Text').slice(0, 18),
+                        captionsWords: buildWordTimings(e.target.value, selectedTextClip.duration),
+                      })
+                    }
+                    placeholder="Type or edit text here..."
+                    className="w-full rounded-xl border border-zinc-300 bg-white p-2.5 text-sm font-medium text-zinc-950 focus:border-cyan-500 focus:outline-none sm:col-span-2 dark:border-zinc-700 dark:bg-[#09090B] dark:text-zinc-100"
+                  />
+                  <div className="flex flex-col justify-between gap-1.5">
+                    <input
+                      type="text"
+                      aria-label="Secondary subline or info bar text"
+                      value={style.bilingualText || ''}
+                      onChange={(e) => updateStyle({ bilingualText: e.target.value || undefined })}
+                      placeholder="Optional subline / Lower-Third subtitle..."
+                      className="w-full rounded-xl border border-zinc-300 bg-white px-2.5 py-2 text-xs text-zinc-950 focus:border-cyan-500 focus:outline-none dark:border-zinc-700 dark:bg-[#09090B] dark:text-zinc-100"
+                    />
+                    <div className="flex items-center justify-between gap-1.5 text-[11px]">
+                      <span className="text-zinc-500">Reveal Mode:</span>
+                      <select
+                        aria-label="Text Reveal Mode"
+                        value={style.revealMode || 'normal'}
+                        onChange={(e) => updateStyle({ revealMode: e.target.value as TextRevealMode })}
+                        className="flex-1 rounded-lg border border-zinc-300 bg-white px-2 py-1 font-medium dark:border-zinc-700 dark:bg-[#09090B]"
+                      >
+                        <option value="normal">Standard</option>
+                        <option value="word-by-word">Word-by-Word</option>
+                        <option value="lyrics">Synced Lyrics</option>
+                        <option value="credits">Scrolling Credits</option>
+                      </select>
+                    </div>
+                  </div>
+                </div>
 
                 {/* Instant Font + Bold/Italic/Caps + Alignment Row */}
                 <div className="flex flex-wrap items-center gap-1.5">
@@ -489,7 +614,7 @@ export const TextStudioSheet: React.FC<TextStudioSheetProps> = ({
                   </div>
                 </div>
 
-                {/* Quick Color Swatches + Custom Color + Size */}
+                {/* Quick Color Swatches + Size + Duration + Placement */}
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex items-center gap-1.5">
                     {QUICK_SWATCHES.map((hex) => (
@@ -512,46 +637,100 @@ export const TextStudioSheet: React.FC<TextStudioSheetProps> = ({
                       className="h-6 w-7 cursor-pointer rounded border border-zinc-400/50 bg-transparent"
                     />
                   </div>
-                  <div className="flex items-center gap-2">
-                    <span className="text-[11px] font-semibold">Size {style.fontSize}</span>
-                    <input
-                      type="range"
-                      aria-label="Quick Text Size"
-                      min={14}
-                      max={110}
-                      value={style.fontSize}
-                      onChange={(e) => updateStyle({ fontSize: Number(e.target.value) })}
-                      className="w-24 accent-cyan-500"
-                    />
+                  <div className="flex flex-wrap items-center gap-3 tabular-nums">
+                    <label className="flex items-center gap-1.5">
+                      <span className="text-[11px] font-semibold">Size {style.fontSize}</span>
+                      <input
+                        type="range"
+                        aria-label="Quick Text Size"
+                        min={14}
+                        max={110}
+                        value={style.fontSize}
+                        onChange={(e) => updateStyle({ fontSize: Number(e.target.value) })}
+                        className="w-20 accent-cyan-500"
+                      />
+                    </label>
+                    <label className="flex items-center gap-1.5">
+                      <span className="text-[11px] font-semibold">Dur {selectedTextClip.duration.toFixed(1)}s</span>
+                      <input
+                        type="range"
+                        aria-label="Text Duration"
+                        min={0.5}
+                        max={20}
+                        step={0.5}
+                        value={selectedTextClip.duration}
+                        onChange={(e) => {
+                          const nextDur = Number(e.target.value);
+                          onUpdateClip(selectedTextClip.id, {
+                            duration: nextDur,
+                            outPoint: nextDur,
+                            captionsWords: buildWordTimings(selectedTextClip.textContent || '', nextDur),
+                          });
+                        }}
+                        className="w-20 accent-violet-500"
+                      />
+                    </label>
                   </div>
                 </div>
 
-                {/* Quick Jump Actions */}
-                <div className="flex flex-wrap gap-1.5">
-                  <button
-                    type="button"
-                    onClick={() => setSubTab('style')}
-                    className="inline-flex min-h-[34px] items-center gap-1 rounded-xl border border-zinc-300 bg-white px-3 py-1 font-semibold hover:border-cyan-500 dark:border-zinc-700 dark:bg-[#09090B]"
-                  >
-                    <Sparkles className="h-3.5 w-3.5 text-cyan-500" />
-                    <span>Box, Stroke & FX</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setSubTab('fonts')}
-                    className="inline-flex min-h-[34px] items-center gap-1 rounded-xl border border-zinc-300 bg-white px-3 py-1 font-semibold hover:border-cyan-500 dark:border-zinc-700 dark:bg-[#09090B]"
-                  >
-                    <Upload className="h-3.5 w-3.5 text-cyan-500" />
-                    <span>Install Custom Font</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => onOpenTtsWithText(selectedTextClip.textContent || '')}
-                    className="inline-flex min-h-[34px] items-center gap-1.5 rounded-xl border border-violet-500/40 bg-violet-500/10 px-3 py-1 font-semibold text-violet-700 dark:text-violet-300"
-                  >
-                    <Mic className="h-3.5 w-3.5" />
-                    {t.textSuite.ttsDirect}
-                  </button>
+                {/* Quick Alignment Snap + Studio Tab Shortcuts */}
+                <div className="flex flex-wrap items-center justify-between gap-1.5">
+                  <div className="flex flex-wrap gap-1">
+                    {(
+                      [
+                        { label: 'Top', y: -0.32 },
+                        { label: 'Center', y: 0 },
+                        { label: 'Bottom', y: 0.28 },
+                      ] as const
+                    ).map((pos) => (
+                      <button
+                        key={pos.label}
+                        type="button"
+                        onClick={() =>
+                          onUpdateClip(selectedTextClip.id, {
+                            transform: { ...selectedTextClip.transform, x: 0, y: pos.y },
+                          })
+                        }
+                        className="rounded-lg border border-zinc-200 bg-white px-2 py-1 text-[10px] font-semibold hover:border-cyan-500 dark:border-zinc-700 dark:bg-[#09090B]"
+                      >
+                        Snap {pos.label}
+                      </button>
+                    ))}
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => setSubTab('templates')}
+                      className="inline-flex min-h-[32px] items-center gap-1 rounded-xl border border-zinc-300 bg-white px-2.5 py-1 font-semibold hover:border-cyan-500 dark:border-zinc-700 dark:bg-[#09090B]"
+                    >
+                      <LayoutTemplate className="h-3.5 w-3.5 text-cyan-500" />
+                      <span>Templates</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setSubTab('style')}
+                      className="inline-flex min-h-[32px] items-center gap-1 rounded-xl border border-zinc-300 bg-white px-2.5 py-1 font-semibold hover:border-cyan-500 dark:border-zinc-700 dark:bg-[#09090B]"
+                    >
+                      <Sparkles className="h-3.5 w-3.5 text-cyan-500" />
+                      <span>FX & Style</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setSubTab('anim')}
+                      className="inline-flex min-h-[32px] items-center gap-1 rounded-xl border border-zinc-300 bg-white px-2.5 py-1 font-semibold hover:border-cyan-500 dark:border-zinc-700 dark:bg-[#09090B]"
+                    >
+                      <Wand2 className="h-3.5 w-3.5 text-violet-500" />
+                      <span>Animate</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onOpenTtsWithText(selectedTextClip.textContent || '')}
+                      className="inline-flex min-h-[32px] items-center gap-1 rounded-xl border border-violet-500/40 bg-violet-500/10 px-2.5 py-1 font-semibold text-violet-700 dark:text-violet-300"
+                    >
+                      <Mic className="h-3.5 w-3.5" />
+                      <span>{t.textSuite.ttsDirect}</span>
+                    </button>
+                  </div>
                 </div>
               </div>
             ) : (
@@ -563,7 +742,7 @@ export const TextStudioSheet: React.FC<TextStudioSheetProps> = ({
                     aria-label="New text content"
                     value={newText}
                     onChange={(e) => setNewText(e.target.value)}
-                    placeholder="Type your title or subtitle here..."
+                    placeholder="Type your title, lyrics, or subtitle here..."
                     className="mt-1.5 w-full rounded-xl border border-zinc-300 bg-zinc-50 p-2.5 text-sm text-zinc-950 focus:border-cyan-500 focus:outline-none dark:border-zinc-700 dark:bg-[#09090B] dark:text-zinc-100"
                   />
                 </label>
@@ -593,6 +772,14 @@ export const TextStudioSheet: React.FC<TextStudioSheetProps> = ({
                   </button>
                   <button
                     type="button"
+                    onClick={() => setSubTab('templates')}
+                    className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-zinc-300 px-3.5 py-2 font-semibold text-zinc-700 hover:bg-zinc-100 dark:border-zinc-700 dark:text-zinc-200 dark:hover:bg-zinc-800"
+                  >
+                    <LayoutTemplate className="h-4 w-4 text-cyan-500" />
+                    <span>10 Templates</span>
+                  </button>
+                  <button
+                    type="button"
                     onClick={() => setSubTab('fonts')}
                     className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-zinc-300 px-3.5 py-2 font-semibold text-zinc-700 hover:bg-zinc-100 dark:border-zinc-700 dark:text-zinc-200 dark:hover:bg-zinc-800"
                   >
@@ -610,244 +797,551 @@ export const TextStudioSheet: React.FC<TextStudioSheetProps> = ({
                 </div>
               </div>
             )}
+          </div>
+        )}
 
-            {/* Quick 1-tap Presets Row */}
-            <div>
-              <p className="mb-1.5 text-[11px] font-semibold text-zinc-500">Quick Add Preset Styles</p>
-              <div className="flex flex-wrap gap-1.5">
+        {subTab === 'templates' && (
+          <div className="space-y-3">
+            <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+              {templateCategories.map((cat) => (
                 <button
+                  key={cat}
                   type="button"
-                  onClick={() => addNewTextClip('Main Title', { fontSize: 48, fontWeight: 800 }, 0)}
-                  className="inline-flex min-h-[34px] items-center gap-1 rounded-xl border border-zinc-200 bg-zinc-50 px-3 py-1 font-semibold hover:border-cyan-500 dark:border-zinc-800 dark:bg-[#09090B]"
+                  onClick={() => setTemplateCat(cat)}
+                  className={`min-h-[30px] shrink-0 rounded-lg border px-2.5 py-1 text-[11px] font-semibold ${
+                    templateCat === cat
+                      ? 'border-cyan-500 bg-cyan-500/15 text-cyan-700 dark:text-cyan-300'
+                      : 'border-zinc-200 text-zinc-600 dark:border-zinc-800 dark:text-zinc-400'
+                  }`}
                 >
-                  <Plus className="h-3.5 w-3.5 text-cyan-500" />
-                  <span>+ Big Title</span>
+                  {cat}
                 </button>
-                <button
-                  type="button"
-                  onClick={() =>
-                    addNewTextClip(
-                      'NEON HIGHLIGHT',
-                      { fontSize: 42, visualEffect: 'neon', glowIntensity: 18, glowColor: '#06B6D4', color: '#22D3EE' },
-                      0
-                    )
-                  }
-                  className="inline-flex min-h-[34px] items-center gap-1 rounded-xl border border-violet-500/40 bg-violet-500/10 px-3 py-1 font-semibold text-violet-700 dark:text-violet-300"
-                >
-                  <Sparkles className="h-3.5 w-3.5" />
-                  <span>+ Neon Tag</span>
-                </button>
-              </div>
+              ))}
+            </div>
+
+            <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
+              {visibleTemplates.map((tpl) => {
+                const eff = tpl.style.visualEffect || 'none';
+                const previewStyle = getStylePreviewCss(eff, tpl.style.color || '#FFFFFF');
+                const isSelectedTpl = selectedTextClip?.textStyle?.templateId === tpl.id;
+                return (
+                  <div
+                    key={tpl.id}
+                    className={`flex flex-col justify-between rounded-xl border p-2.5 transition-colors ${
+                      isSelectedTpl
+                        ? 'border-cyan-500 bg-cyan-500/10'
+                        : 'border-zinc-200 bg-zinc-50 dark:border-zinc-800 dark:bg-[#09090B]'
+                    }`}
+                  >
+                    <div>
+                      <div className="mb-2 flex h-12 items-center justify-center overflow-hidden rounded-lg bg-zinc-950 px-2 text-center">
+                        <span
+                          style={{
+                            ...previewStyle,
+                            fontFamily: tpl.style.fontFamily || 'inherit',
+                            fontStyle: tpl.style.fontStyle || 'normal',
+                            letterSpacing: tpl.style.letterSpacing ? `${Math.min(3, tpl.style.letterSpacing)}px` : undefined,
+                          }}
+                          className="truncate text-xs font-extrabold"
+                        >
+                          {tpl.sample.split('\n')[0]}
+                        </span>
+                      </div>
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-xs font-bold text-zinc-950 dark:text-zinc-100">
+                          {tpl.name}
+                        </span>
+                        <span className="text-[10px] font-semibold text-cyan-600 dark:text-cyan-400">
+                          {tpl.category}
+                        </span>
+                      </div>
+                      <p className="mt-0.5 text-[11px] text-zinc-600 dark:text-zinc-400">
+                        {tpl.description}
+                      </p>
+                    </div>
+
+                    <div className="mt-2 flex gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => handleApplyTemplate(tpl, 'new')}
+                        className="flex-1 rounded-lg bg-cyan-600 px-2.5 py-1.5 text-[11px] font-bold text-white hover:bg-cyan-500 dark:bg-cyan-500 dark:text-zinc-950"
+                      >
+                        + Add Template
+                      </button>
+                      {selectedTextClip && (
+                        <button
+                          type="button"
+                          onClick={() => handleApplyTemplate(tpl, 'apply-style')}
+                          className="rounded-lg border border-zinc-300 bg-white px-2.5 py-1.5 text-[11px] font-semibold text-zinc-700 hover:border-cyan-500 dark:border-zinc-700 dark:bg-[#141418] dark:text-zinc-200"
+                        >
+                          Apply Style
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
             </div>
           </div>
         )}
 
         {subTab === 'style' && (
-          selectedTextClip ? (
-            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-              {/* Typography, Spacing & Curve */}
-              <div className="space-y-2 rounded-xl border border-zinc-200 p-2.5 dark:border-zinc-800">
-                <div className="flex items-center justify-between gap-2">
-                  <label className="font-semibold">Font Family</label>
-                  <button
-                    type="button"
-                    onClick={() => fontFileInputRef.current?.click()}
-                    className="inline-flex items-center gap-1 rounded-md bg-cyan-500/15 px-2 py-0.5 text-[10px] font-bold text-cyan-700 dark:text-cyan-300"
-                  >
-                    <Upload className="h-3 w-3" />
-                    <span>+ Install Font</span>
-                  </button>
-                </div>
-                <select
-                  aria-label="Style Font Family"
-                  value={style.fontFamily}
-                  onChange={(e) => updateStyle({ fontFamily: e.target.value })}
-                  className="w-full rounded-lg border border-zinc-300 bg-zinc-50 px-2 py-1.5 dark:border-zinc-700 dark:bg-[#222228]"
-                >
-                  {BUILTIN_FONTS.map((f) => (
-                    <option key={f} value={f}>{f}</option>
-                  ))}
-                  {customFonts.map((cf) => (
-                    <option key={cf.id} value={cf.family}>{cf.name} (Custom)</option>
-                  ))}
-                </select>
-                <div className="flex items-center justify-between gap-2">
-                  <span>Size ({style.fontSize}px)</span>
-                  <input
-                    type="range"
-                    min={14}
-                    max={110}
-                    value={style.fontSize}
-                    onChange={(e) => updateStyle({ fontSize: Number(e.target.value) })}
-                    className="w-28 accent-cyan-500"
-                  />
-                </div>
-                <div className="flex items-center justify-between gap-2">
-                  <span>Line Height ({style.lineHeight.toFixed(1)})</span>
-                  <input
-                    type="range"
-                    min={0.9}
-                    max={2.2}
-                    step={0.1}
-                    value={style.lineHeight}
-                    onChange={(e) => updateStyle({ lineHeight: Number(e.target.value) })}
-                    className="w-28 accent-cyan-500"
-                  />
-                </div>
-                <div className="flex items-center justify-between gap-2">
-                  <span>{t.textSuite.curveArc} ({style.curveRadius})</span>
-                  <input
-                    type="range"
-                    min={-80}
-                    max={80}
-                    value={style.curveRadius}
-                    onChange={(e) => updateStyle({ curveRadius: Number(e.target.value) })}
-                    className="w-28 accent-cyan-500"
-                  />
-                </div>
+          <div className="space-y-3">
+            {/* Visual Effects Style Gallery (includes Neon Outline, Electric Text, Holographic, LED Text) */}
+            <div>
+              <p className="mb-2 text-[11px] font-bold text-zinc-700 dark:text-zinc-300">
+                Text Visual Styles
+              </p>
+              <div className="grid grid-cols-2 gap-2 sm:grid-cols-5">
+                {TEXT_STYLE_CARDS.map((card) => {
+                  const isActive = selectedTextClip ? style.visualEffect === card.id : false;
+                  return (
+                    <button
+                      key={card.id}
+                      type="button"
+                      onClick={() => handleApplyVisualEffect(card.id)}
+                      className={`flex flex-col items-start justify-between rounded-xl border p-2 text-left transition-colors ${
+                        isActive
+                          ? 'border-cyan-500 bg-cyan-500/15'
+                          : 'border-zinc-200 bg-zinc-50 hover:border-cyan-400 dark:border-zinc-800 dark:bg-[#09090B]'
+                      }`}
+                    >
+                      <div className="mb-1.5 flex h-9 w-full items-center justify-center rounded-lg bg-zinc-950 px-1.5">
+                        <span
+                          style={getStylePreviewCss(card.id)}
+                          className="text-sm font-black tracking-wide"
+                        >
+                          {card.id === 'led' ? 'LED 88' : 'STYLE'}
+                        </span>
+                      </div>
+                      <span className="text-[11px] font-bold text-zinc-950 dark:text-zinc-100">
+                        {card.name}
+                      </span>
+                      <span className="line-clamp-1 text-[10px] text-zinc-500">
+                        {card.subtitle}
+                      </span>
+                    </button>
+                  );
+                })}
               </div>
+            </div>
 
-              {/* Colors, Stroke & Visual FX */}
-              <div className="space-y-2 rounded-xl border border-zinc-200 p-2.5 dark:border-zinc-800">
-                <div className="flex items-center justify-between">
-                  <span className="font-semibold">Text Color</span>
-                  <input
-                    type="color"
-                    value={style.color}
-                    onChange={(e) => updateStyle({ color: e.target.value })}
-                    className="h-7 w-10 cursor-pointer rounded border-0 bg-transparent"
-                  />
-                </div>
-                <div className="flex items-center justify-between">
-                  <span>{t.textSuite.stroke} ({style.strokeWidth}px)</span>
-                  <div className="flex items-center gap-1.5">
-                    <input
-                      type="color"
-                      value={style.strokeColor}
-                      onChange={(e) => updateStyle({ strokeColor: e.target.value })}
-                      className="h-6 w-8 cursor-pointer rounded bg-transparent"
-                    />
+            {selectedTextClip ? (
+              <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                {/* Typography, Spacing & Curve */}
+                <div className="space-y-2 rounded-xl border border-zinc-200 p-2.5 dark:border-zinc-800">
+                  <div className="flex items-center justify-between gap-2">
+                    <label className="font-semibold">Typography & Arc</label>
+                    <button
+                      type="button"
+                      onClick={() => fontFileInputRef.current?.click()}
+                      className="inline-flex items-center gap-1 rounded-md bg-cyan-500/15 px-2 py-0.5 text-[10px] font-bold text-cyan-700 dark:text-cyan-300"
+                    >
+                      <Upload className="h-3 w-3" />
+                      <span>+ Install Font</span>
+                    </button>
+                  </div>
+                  <select
+                    aria-label="Style Font Family"
+                    value={style.fontFamily}
+                    onChange={(e) => updateStyle({ fontFamily: e.target.value })}
+                    className="w-full rounded-lg border border-zinc-300 bg-zinc-50 px-2 py-1.5 dark:border-zinc-700 dark:bg-[#222228]"
+                  >
+                    {BUILTIN_FONTS.map((f) => (
+                      <option key={f} value={f}>{f}</option>
+                    ))}
+                    {customFonts.map((cf) => (
+                      <option key={cf.id} value={cf.family}>{cf.name} (Custom)</option>
+                    ))}
+                  </select>
+                  <div className="flex items-center justify-between gap-2">
+                    <span>Size ({style.fontSize}px)</span>
                     <input
                       type="range"
-                      min={0}
-                      max={10}
+                      min={14}
+                      max={110}
+                      value={style.fontSize}
+                      onChange={(e) => updateStyle({ fontSize: Number(e.target.value) })}
+                      className="w-28 accent-cyan-500"
+                    />
+                  </div>
+                  <div className="flex items-center justify-between gap-2">
+                    <span>Spacing ({style.letterSpacing}px)</span>
+                    <input
+                      type="range"
+                      min={-4}
+                      max={20}
                       step={0.5}
-                      value={style.strokeWidth}
-                      onChange={(e) => updateStyle({ strokeWidth: Number(e.target.value) })}
-                      className="w-20 accent-cyan-500"
+                      value={style.letterSpacing}
+                      onChange={(e) => updateStyle({ letterSpacing: Number(e.target.value) })}
+                      className="w-28 accent-cyan-500"
+                    />
+                  </div>
+                  <div className="flex items-center justify-between gap-2">
+                    <span>Line Height ({style.lineHeight.toFixed(1)})</span>
+                    <input
+                      type="range"
+                      min={0.9}
+                      max={2.2}
+                      step={0.1}
+                      value={style.lineHeight}
+                      onChange={(e) => updateStyle({ lineHeight: Number(e.target.value) })}
+                      className="w-28 accent-cyan-500"
+                    />
+                  </div>
+                  <div className="flex items-center justify-between gap-2">
+                    <span>{t.textSuite.curveArc} ({style.curveRadius})</span>
+                    <input
+                      type="range"
+                      min={-80}
+                      max={80}
+                      value={style.curveRadius}
+                      onChange={(e) => updateStyle({ curveRadius: Number(e.target.value) })}
+                      className="w-28 accent-cyan-500"
                     />
                   </div>
                 </div>
-                <div className="flex items-center justify-between">
-                  <span>Visual Effect</span>
-                  <select
-                    value={style.visualEffect}
-                    onChange={(e) => updateStyle({ visualEffect: e.target.value as TextVisualEffect })}
-                    className="rounded-lg border border-zinc-300 bg-zinc-50 px-2 py-1 dark:border-zinc-700 dark:bg-[#222228]"
-                  >
-                    <option value="none">Clean</option>
-                    <option value="neon">Neon Glow</option>
-                    <option value="metallic-3d">Metallic 3D</option>
-                    <option value="glitch">RGB Glitch</option>
-                    <option value="retro">Retro Shadow</option>
-                    <option value="outline-reveal">Outline Only</option>
-                  </select>
-                </div>
-                <div className="flex items-center justify-between">
-                  <span>Glow ({style.glowIntensity})</span>
-                  <div className="flex items-center gap-1.5">
+
+                {/* Colors, Stroke & Glow */}
+                <div className="space-y-2 rounded-xl border border-zinc-200 p-2.5 dark:border-zinc-800">
+                  <div className="flex items-center justify-between">
+                    <span className="font-semibold">Text Color</span>
                     <input
                       type="color"
-                      value={style.glowColor}
-                      onChange={(e) => updateStyle({ glowColor: e.target.value })}
-                      className="h-6 w-8 cursor-pointer rounded bg-transparent"
+                      value={style.color}
+                      onChange={(e) => updateStyle({ color: e.target.value })}
+                      className="h-7 w-10 cursor-pointer rounded border-0 bg-transparent"
                     />
+                  </div>
+                  <div className="flex items-center justify-between">
+                    <span>{t.textSuite.stroke} ({style.strokeWidth}px)</span>
+                    <div className="flex items-center gap-1.5">
+                      <input
+                        type="color"
+                        value={style.strokeColor}
+                        onChange={(e) => updateStyle({ strokeColor: e.target.value })}
+                        className="h-6 w-8 cursor-pointer rounded bg-transparent"
+                      />
+                      <input
+                        type="range"
+                        min={0}
+                        max={10}
+                        step={0.5}
+                        value={style.strokeWidth}
+                        onChange={(e) => updateStyle({ strokeWidth: Number(e.target.value) })}
+                        className="w-20 accent-cyan-500"
+                      />
+                    </div>
+                  </div>
+                  <div className="flex items-center justify-between">
+                    <span>Glow ({style.glowIntensity})</span>
+                    <div className="flex items-center gap-1.5">
+                      <input
+                        type="color"
+                        value={style.glowColor}
+                        onChange={(e) => updateStyle({ glowColor: e.target.value })}
+                        className="h-6 w-8 cursor-pointer rounded bg-transparent"
+                      />
+                      <input
+                        type="range"
+                        min={0}
+                        max={36}
+                        value={style.glowIntensity}
+                        onChange={(e) => updateStyle({ glowIntensity: Number(e.target.value) })}
+                        className="w-20 accent-violet-500"
+                      />
+                    </div>
+                  </div>
+                  <div className="flex items-center justify-between">
+                    <span>Opacity ({Math.round(selectedTextClip.transform.opacity * 100)}%)</span>
+                    <input
+                      type="range"
+                      min={0.1}
+                      max={1}
+                      step={0.05}
+                      value={selectedTextClip.transform.opacity}
+                      onChange={(e) =>
+                        onUpdateClip(selectedTextClip.id, {
+                          transform: { ...selectedTextClip.transform, opacity: Number(e.target.value) },
+                        })
+                      }
+                      className="w-24 accent-cyan-500"
+                    />
+                  </div>
+                  <div className="flex items-center justify-between">
+                    <span>Blend Mode</span>
+                    <select
+                      value={selectedTextClip.blendMode}
+                      onChange={(e) => onUpdateClip(selectedTextClip.id, { blendMode: e.target.value as BlendMode })}
+                      className="rounded-lg border border-zinc-300 bg-zinc-50 px-2 py-1 dark:border-zinc-700 dark:bg-[#222228]"
+                    >
+                      <option value="normal">Normal</option>
+                      <option value="screen">Screen</option>
+                      <option value="overlay">Overlay</option>
+                      <option value="add">Add / Lighten</option>
+                      <option value="multiply">Multiply</option>
+                    </select>
+                  </div>
+                </div>
+
+                {/* Background Box & Detailed Shadow Controls */}
+                <div className="space-y-2 rounded-xl border border-zinc-200 p-2.5 dark:border-zinc-800">
+                  <div className="flex items-center justify-between">
+                    <span className="font-semibold">{t.textSuite.backgroundBox}</span>
+                    <div className="flex items-center gap-1.5">
+                      <input
+                        type="color"
+                        value={style.bgColor}
+                        onChange={(e) => updateStyle({ bgColor: e.target.value })}
+                        className="h-6 w-8 cursor-pointer rounded bg-transparent"
+                      />
+                      <input
+                        type="range"
+                        min={0}
+                        max={1}
+                        step={0.05}
+                        value={style.bgOpacity}
+                        onChange={(e) => updateStyle({ bgOpacity: Number(e.target.value) })}
+                        className="w-20 accent-cyan-500"
+                      />
+                    </div>
+                  </div>
+                  <div className="flex items-center justify-between">
+                    <span>Box Radius ({style.bgRadius}px)</span>
                     <input
                       type="range"
                       min={0}
                       max={32}
-                      value={style.glowIntensity}
-                      onChange={(e) => updateStyle({ glowIntensity: Number(e.target.value) })}
-                      className="w-20 accent-violet-500"
+                      value={style.bgRadius}
+                      onChange={(e) => updateStyle({ bgRadius: Number(e.target.value) })}
+                      className="w-24 accent-cyan-500"
                     />
                   </div>
-                </div>
-              </div>
-
-              {/* Background Box, Corner Radius, Shadow & Blend */}
-              <div className="space-y-2 rounded-xl border border-zinc-200 p-2.5 dark:border-zinc-800">
-                <div className="flex items-center justify-between">
-                  <span className="font-semibold">{t.textSuite.backgroundBox}</span>
-                  <div className="flex items-center gap-1.5">
-                    <input
-                      type="color"
-                      value={style.bgColor}
-                      onChange={(e) => updateStyle({ bgColor: e.target.value })}
-                      className="h-6 w-8 cursor-pointer rounded bg-transparent"
-                    />
+                  <div className="flex items-center justify-between">
+                    <span>Shadow ({Math.round(style.shadowOpacity * 100)}%)</span>
+                    <div className="flex items-center gap-1.5">
+                      <input
+                        type="color"
+                        value={style.shadowColor}
+                        onChange={(e) => updateStyle({ shadowColor: e.target.value })}
+                        className="h-6 w-8 cursor-pointer rounded bg-transparent"
+                      />
+                      <input
+                        type="range"
+                        min={0}
+                        max={1}
+                        step={0.05}
+                        value={style.shadowOpacity}
+                        onChange={(e) => updateStyle({ shadowOpacity: Number(e.target.value) })}
+                        className="w-20 accent-cyan-500"
+                      />
+                    </div>
+                  </div>
+                  <div className="flex items-center justify-between">
+                    <span>Shadow Blur ({style.shadowBlur}px)</span>
                     <input
                       type="range"
                       min={0}
-                      max={1}
-                      step={0.05}
-                      value={style.bgOpacity}
-                      onChange={(e) => updateStyle({ bgOpacity: Number(e.target.value) })}
-                      className="w-20 accent-cyan-500"
+                      max={30}
+                      value={style.shadowBlur}
+                      onChange={(e) => updateStyle({ shadowBlur: Number(e.target.value) })}
+                      className="w-24 accent-cyan-500"
+                    />
+                  </div>
+                  <div className="flex items-center justify-between">
+                    <span>Shadow Angle ({style.shadowAngle}°)</span>
+                    <input
+                      type="range"
+                      min={0}
+                      max={360}
+                      step={5}
+                      value={style.shadowAngle}
+                      onChange={(e) => updateStyle({ shadowAngle: Number(e.target.value) })}
+                      className="w-24 accent-cyan-500"
                     />
                   </div>
                 </div>
-                <div className="flex items-center justify-between">
-                  <span>Box Radius ({style.bgRadius}px)</span>
-                  <input
-                    type="range"
-                    min={0}
-                    max={32}
-                    value={style.bgRadius}
-                    onChange={(e) => updateStyle({ bgRadius: Number(e.target.value) })}
-                    className="w-24 accent-cyan-500"
-                  />
-                </div>
-                <div className="flex items-center justify-between">
-                  <span>Shadow ({Math.round(style.shadowOpacity * 100)}%)</span>
-                  <input
-                    type="range"
-                    min={0}
-                    max={1}
-                    step={0.05}
-                    value={style.shadowOpacity}
-                    onChange={(e) => updateStyle({ shadowOpacity: Number(e.target.value) })}
-                    className="w-24 accent-cyan-500"
-                  />
-                </div>
-                <div className="flex items-center justify-between">
-                  <span>Blend Mode</span>
-                  <select
-                    value={selectedTextClip.blendMode}
-                    onChange={(e) => onUpdateClip(selectedTextClip.id, { blendMode: e.target.value as BlendMode })}
-                    className="rounded-lg border border-zinc-300 bg-zinc-50 px-2 py-1 dark:border-zinc-700 dark:bg-[#222228]"
-                  >
-                    <option value="normal">Normal</option>
-                    <option value="screen">Screen</option>
-                    <option value="overlay">Overlay</option>
-                    <option value="add">Add / Lighten</option>
-                    <option value="multiply">Multiply</option>
-                  </select>
-                </div>
               </div>
+            ) : (
+              <p className="rounded-xl border border-dashed border-zinc-300 p-3 text-center text-zinc-500 dark:border-zinc-700">
+                Tap any style card above to create a styled text clip immediately, or select an existing text layer.
+              </p>
+            )}
+          </div>
+        )}
+
+        {subTab === 'anim' && (
+          <div className="space-y-3">
+            {/* Segmented In / Out / Loop + Replay + Duration */}
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-1 rounded-xl border border-zinc-200 bg-zinc-50 p-1 dark:border-zinc-800 dark:bg-[#09090B]">
+                {(
+                  [
+                    { id: 'in', label: 'In Animations' },
+                    { id: 'out', label: 'Out Animations' },
+                    { id: 'loop', label: 'Loop Motion' },
+                  ] as const
+                ).map((s) => (
+                  <button
+                    key={s.id}
+                    type="button"
+                    onClick={() => setAnimSection(s.id)}
+                    className={`rounded-lg px-2.5 py-1 text-[11px] font-semibold transition-colors ${
+                      animSection === s.id
+                        ? 'bg-cyan-600 text-white dark:bg-cyan-500 dark:text-zinc-950'
+                        : 'text-zinc-600 dark:text-zinc-400'
+                    }`}
+                  >
+                    {s.label}
+                  </button>
+                ))}
+              </div>
+
+              {selectedTextClip && (
+                <div className="flex items-center gap-2">
+                  {animSection !== 'loop' && (
+                    <label className="flex items-center gap-2 tabular-nums">
+                      <span className="text-[11px] font-semibold">
+                        Dur (
+                        {(animSection === 'in'
+                          ? selectedTextClip.animation.inDuration
+                          : selectedTextClip.animation.outDuration
+                        ).toFixed(2)}
+                        s)
+                      </span>
+                      <input
+                        type="range"
+                        min={0.2}
+                        max={2.5}
+                        step={0.05}
+                        value={
+                          animSection === 'in'
+                            ? selectedTextClip.animation.inDuration
+                            : selectedTextClip.animation.outDuration
+                        }
+                        onChange={(e) => {
+                          const val = Number(e.target.value);
+                          onUpdateClip(selectedTextClip.id, {
+                            animation: {
+                              ...selectedTextClip.animation,
+                              ...(animSection === 'in' ? { inDuration: val } : { outDuration: val }),
+                            },
+                          });
+                        }}
+                        className="w-24 accent-cyan-500"
+                      />
+                    </label>
+                  )}
+                  {onPreviewClip && (
+                    <button
+                      type="button"
+                      onClick={() => onPreviewClip(selectedTextClip)}
+                      className="inline-flex min-h-[32px] items-center gap-1 rounded-lg bg-cyan-600 px-2.5 py-1 text-[11px] font-bold text-white dark:bg-cyan-500 dark:text-zinc-950"
+                    >
+                      <Play className="h-3 w-3" />
+                      <span>Replay</span>
+                    </button>
+                  )}
+                </div>
+              )}
             </div>
-          ) : (
-            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-dashed border-zinc-300 p-3 dark:border-zinc-700">
-              <p className="text-zinc-500">Add or select a text clip first to customize fonts & styling.</p>
+
+            <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-4">
               <button
                 type="button"
-                onClick={() => addNewTextClip('New Studio Title')}
-                className="inline-flex items-center gap-1 rounded-xl bg-cyan-600 px-3 py-1.5 font-semibold text-white"
+                onClick={() => handleApplyAnimationOption(undefined, animSection)}
+                className={`flex min-h-[46px] flex-col items-start justify-center rounded-xl border px-3 py-1.5 text-left ${
+                  selectedTextClip &&
+                  ((animSection === 'in' && !selectedTextClip.animation.inId) ||
+                    (animSection === 'out' && !selectedTextClip.animation.outId) ||
+                    (animSection === 'loop' && !selectedTextClip.animation.loopId))
+                    ? 'border-cyan-500 bg-cyan-500/15 text-cyan-700 dark:text-cyan-300'
+                    : 'border-zinc-200 dark:border-zinc-800'
+                }`}
               >
-                <Plus className="h-3.5 w-3.5" />
-                Add Text Now
+                <span className="font-bold">None</span>
+                <span className="text-[10px] text-zinc-500">Clear {animSection} animation</span>
+              </button>
+
+              {(animSection === 'in'
+                ? TEXT_IN_ANIMATIONS
+                : animSection === 'out'
+                  ? TEXT_OUT_ANIMATIONS
+                  : TEXT_LOOP_ANIMATIONS
+              ).map((opt) => {
+                const currentId =
+                  animSection === 'in'
+                    ? selectedTextClip?.animation.inId
+                    : animSection === 'out'
+                      ? selectedTextClip?.animation.outId
+                      : selectedTextClip?.animation.loopId;
+                const isActive = currentId === opt.id;
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => handleApplyAnimationOption(opt.id, animSection)}
+                    className={`flex min-h-[46px] flex-col items-start justify-center rounded-xl border px-3 py-1.5 text-left transition-colors ${
+                      isActive
+                        ? 'border-cyan-500 bg-cyan-500/15 text-cyan-700 dark:text-cyan-300'
+                        : 'border-zinc-200 bg-zinc-50 hover:border-cyan-400 dark:border-zinc-800 dark:bg-[#09090B]'
+                    }`}
+                  >
+                    <span className="font-bold">{opt.name}</span>
+                    <span className="line-clamp-1 text-[10px] text-zinc-500">{opt.subtitle}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
+
+        {subTab === 'captions' && (
+          <div className="space-y-3">
+            <p className="text-zinc-600 dark:text-zinc-400">
+              Generate offline timed captions or synced music lyrics with optional second-language translation.
+            </p>
+            <textarea
+              rows={2}
+              value={captionInput}
+              onChange={(e) => setCaptionInput(e.target.value)}
+              placeholder="Optional: paste spoken dialogue or lyrics to auto-time across clips."
+              className="w-full rounded-xl border border-zinc-300 bg-zinc-50 p-2.5 text-xs text-zinc-950 dark:border-zinc-700 dark:bg-[#09090B] dark:text-zinc-100"
+            />
+            <div className="flex flex-wrap items-center gap-2">
+              <label className="flex items-center gap-1.5 text-zinc-700 dark:text-zinc-300">
+                <Languages className="h-4 w-4 text-violet-500" />
+                <span>{t.textSuite.translateTo}:</span>
+                <select
+                  value={bilingualTarget}
+                  onChange={(e) => setBilingualTarget(e.target.value as typeof bilingualTarget)}
+                  className="rounded-lg border border-zinc-300 bg-zinc-50 px-2 py-1.5 dark:border-zinc-700 dark:bg-[#222228]"
+                >
+                  <option value="none">Single Language</option>
+                  <option value="ar">Arabic (العربية)</option>
+                  <option value="ckb">Kurdish Sorani (کوردی)</option>
+                  <option value="es">Spanish</option>
+                  <option value="fr">French</option>
+                  <option value="tr">Turkish</option>
+                </select>
+              </label>
+
+              <button
+                type="button"
+                onClick={() => handleGenerateCaptions('captions')}
+                className="min-h-[38px] rounded-xl bg-cyan-600 px-3.5 py-2 font-semibold text-white dark:bg-cyan-500 dark:text-zinc-950"
+              >
+                {t.textSuite.generateCaptions}
+              </button>
+              <button
+                type="button"
+                onClick={() => handleGenerateCaptions('lyrics')}
+                className="min-h-[38px] rounded-xl bg-violet-600 px-3.5 py-2 font-semibold text-white dark:bg-violet-500"
+              >
+                {t.textSuite.generateLyrics}
               </button>
             </div>
-          )
+          </div>
         )}
 
         {subTab === 'fonts' && (
@@ -984,132 +1478,6 @@ export const TextStudioSheet: React.FC<TextStudioSheetProps> = ({
               </div>
             </div>
           </div>
-        )}
-
-        {subTab === 'templates' && (
-          <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
-            {TEXT_TEMPLATES.map((tpl) => (
-              <button
-                key={tpl.id}
-                type="button"
-                onClick={() => handleApplyTemplate(tpl)}
-                className="flex flex-col items-start justify-between rounded-xl border border-zinc-200 bg-zinc-50 p-3 text-left transition-colors hover:border-cyan-500 dark:border-zinc-800 dark:bg-[#09090B]"
-              >
-                <span className="text-[11px] font-medium text-cyan-600 dark:text-cyan-400">
-                  {tpl.category}
-                </span>
-                <span className="mt-1 text-sm font-bold text-zinc-950 dark:text-zinc-100">
-                  {tpl.name}
-                </span>
-                <span className="mt-1 truncate text-[11px] text-zinc-500">{tpl.sample}</span>
-              </button>
-            ))}
-          </div>
-        )}
-
-        {subTab === 'captions' && (
-          <div className="space-y-3">
-            <p className="text-zinc-600 dark:text-zinc-400">
-              Generate offline timed captions or synced music lyrics with optional second-language translation.
-            </p>
-            <textarea
-              rows={2}
-              value={captionInput}
-              onChange={(e) => setCaptionInput(e.target.value)}
-              placeholder="Optional: paste spoken dialogue or lyrics to auto-time across clips."
-              className="w-full rounded-xl border border-zinc-300 bg-zinc-50 p-2.5 text-xs text-zinc-950 dark:border-zinc-700 dark:bg-[#09090B] dark:text-zinc-100"
-            />
-            <div className="flex flex-wrap items-center gap-2">
-              <label className="flex items-center gap-1.5 text-zinc-700 dark:text-zinc-300">
-                <Languages className="h-4 w-4 text-violet-500" />
-                <span>{t.textSuite.translateTo}:</span>
-                <select
-                  value={bilingualTarget}
-                  onChange={(e) => setBilingualTarget(e.target.value as typeof bilingualTarget)}
-                  className="rounded-lg border border-zinc-300 bg-zinc-50 px-2 py-1.5 dark:border-zinc-700 dark:bg-[#222228]"
-                >
-                  <option value="none">Single Language</option>
-                  <option value="ar">Arabic (العربية)</option>
-                  <option value="ckb">Kurdish Sorani (کوردی)</option>
-                  <option value="es">Spanish</option>
-                  <option value="fr">French</option>
-                  <option value="tr">Turkish</option>
-                </select>
-              </label>
-
-              <button
-                type="button"
-                onClick={() => handleGenerateCaptions('captions')}
-                className="min-h-[38px] rounded-xl bg-cyan-600 px-3.5 py-2 font-semibold text-white dark:bg-cyan-500 dark:text-zinc-950"
-              >
-                {t.textSuite.generateCaptions}
-              </button>
-              <button
-                type="button"
-                onClick={() => handleGenerateCaptions('lyrics')}
-                className="min-h-[38px] rounded-xl bg-violet-600 px-3.5 py-2 font-semibold text-white dark:bg-violet-500"
-              >
-                {t.textSuite.generateLyrics}
-              </button>
-            </div>
-          </div>
-        )}
-
-        {subTab === 'anim' && (
-          selectedTextClip ? (
-            <div className="space-y-3">
-              <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-                {[
-                  { id: 'txt-typewriter', label: 'Typewriter' },
-                  { id: 'txt-pop-bounce', label: 'Pop Bounce' },
-                  { id: 'txt-word-highlight', label: 'Word Highlight' },
-                  { id: 'txt-slide-reveal', label: 'Mask Slide' },
-                  { id: 'in-glitch-in', label: 'Glitch In' },
-                  { id: 'in-elastic-in', label: 'Elastic In' },
-                  { id: 'in-fade-in', label: 'Fade In' },
-                  { id: '', label: 'None' },
-                ].map((opt) => (
-                  <button
-                    key={opt.label}
-                    type="button"
-                    onClick={() =>
-                      onUpdateClip(selectedTextClip.id, {
-                        animation: {
-                          ...selectedTextClip.animation,
-                          inId: opt.id || undefined,
-                        },
-                      })
-                    }
-                    className={`min-h-[36px] rounded-xl border px-3 py-1.5 font-semibold ${
-                      (selectedTextClip.animation.inId || '') === opt.id
-                        ? 'border-cyan-500 bg-cyan-500/15 text-cyan-700 dark:text-cyan-300'
-                        : 'border-zinc-200 dark:border-zinc-800'
-                    }`}
-                  >
-                    {opt.label}
-                  </button>
-                ))}
-              </div>
-              <label className="flex items-center gap-3">
-                <span>In Duration ({selectedTextClip.animation.inDuration.toFixed(2)}s)</span>
-                <input
-                  type="range"
-                  min={0.2}
-                  max={2.5}
-                  step={0.05}
-                  value={selectedTextClip.animation.inDuration}
-                  onChange={(e) =>
-                    onUpdateClip(selectedTextClip.id, {
-                      animation: { ...selectedTextClip.animation, inDuration: Number(e.target.value) },
-                    })
-                  }
-                  className="w-40 accent-cyan-500"
-                />
-              </label>
-            </div>
-          ) : (
-            <p className="text-zinc-500">Select a text clip to apply text animations.</p>
-          )
         )}
       </div>
     </div>

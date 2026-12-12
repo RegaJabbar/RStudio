@@ -304,15 +304,15 @@ export const ANIMATION_LIBRARY: AnimationPreset[] = [
   },
   {
     id: 'in-flash-in',
-    name: 'Light Flash In',
+    name: 'Flash In',
     category: 'Light & Flash',
     type: 'In',
-    elements: ['video', 'photo', 'overlay'],
-    description: 'White exposure flash bloom settling to normal frame.',
+    elements: ['video', 'photo', 'overlay', 'text'],
+    description: 'White exposure flash bloom settling cleanly into view.',
     visualMovement: 'Brightness flash spike + subtle scale settle.',
     recommendedDuration: '0.3s - 0.6s',
     defaultDuration: 0.4,
-    bestApplication: 'Beat sync cuts, music videos',
+    bestApplication: 'Beat sync cuts, music videos, punchy titles',
     settings: ['Duration'],
     keyframesCompatible: true,
   },
@@ -716,6 +716,104 @@ export const ANIMATION_LIBRARY: AnimationPreset[] = [
     settings: ['Duration'],
     keyframesCompatible: true,
   },
+  {
+    id: 'in-blur-in',
+    name: 'Blur In',
+    category: 'Blur Reveal',
+    type: 'Text',
+    elements: ['text', 'video', 'photo', 'overlay'],
+    description: 'Text transitions smoothly from soft optical blur to crisp focus.',
+    visualMovement: 'Gaussian blur 18px -> 0px while opacity rises.',
+    recommendedDuration: '0.4s - 1.0s',
+    defaultDuration: 0.6,
+    bestApplication: 'Minimalist titles, cinematic trailers',
+    settings: ['Duration'],
+    keyframesCompatible: true,
+  },
+  {
+    id: 'in-flicker-in',
+    name: 'Flicker In',
+    category: 'Electrical Reveal',
+    type: 'Text',
+    elements: ['text', 'overlay', 'sticker'],
+    description: 'Text flashes rapidly several times like a neon tube before locking in.',
+    visualMovement: 'Multi-pulse electrical strobe settling solid.',
+    recommendedDuration: '0.4s - 0.9s',
+    defaultDuration: 0.6,
+    bestApplication: 'Neon, Electric, Cyber & Gaming intros',
+    settings: ['Duration'],
+    keyframesCompatible: true,
+  },
+  {
+    id: 'in-shatter-reveal',
+    name: 'Shatter Reveal',
+    category: 'Fragment Reveal',
+    type: 'Text',
+    elements: ['text'],
+    description: 'Text reassembles cleanly from scattered geometric shards.',
+    visualMovement: 'Scattered rotated slices converge onto glyph baseline.',
+    recommendedDuration: '0.5s - 1.2s',
+    defaultDuration: 0.75,
+    bestApplication: 'Gaming intros, action trailers, kinetic hooks',
+    settings: ['Duration'],
+    keyframesCompatible: true,
+  },
+  {
+    id: 'in-particle-reveal',
+    name: 'Particle Reveal',
+    category: 'Particle Reveal',
+    type: 'Text',
+    elements: ['text'],
+    description: 'Text coalesces from glowing flying dust & spark particles.',
+    visualMovement: 'Swarming particles condense into illuminated typography.',
+    recommendedDuration: '0.6s - 1.4s',
+    defaultDuration: 0.85,
+    bestApplication: 'Trailers, holographic titles, music lyrics',
+    settings: ['Duration'],
+    keyframesCompatible: true,
+  },
+  {
+    id: 'in-smoke-reveal',
+    name: 'Smoke Reveal',
+    category: 'Atmospheric Reveal',
+    type: 'Text',
+    elements: ['text'],
+    description: 'Text emerges mystically through drifting atmospheric smoke.',
+    visualMovement: 'Translucent smoke clouds clear while letters sharpen.',
+    recommendedDuration: '0.7s - 1.5s',
+    defaultDuration: 0.9,
+    bestApplication: 'Cinematic drama, thriller titles',
+    settings: ['Duration'],
+    keyframesCompatible: true,
+  },
+  {
+    id: 'in-light-sweep',
+    name: 'Light Sweep In',
+    category: 'Specular Reveal',
+    type: 'Text',
+    elements: ['text'],
+    description: 'A diagonal light beam sweeps across to illuminate and reveal the letters.',
+    visualMovement: 'Clip wipe + travelling bright specular beam.',
+    recommendedDuration: '0.5s - 1.2s',
+    defaultDuration: 0.75,
+    bestApplication: 'Metallic 3D, holographic & broadcast titles',
+    settings: ['Duration'],
+    keyframesCompatible: true,
+  },
+  {
+    id: 'in-mask-expansion',
+    name: 'Mask Expansion',
+    category: 'Mask Text Reveal',
+    type: 'Text',
+    elements: ['text', 'video', 'photo', 'overlay'],
+    description: 'An expanding geometric mask grows outward to unveil the text.',
+    visualMovement: 'Radial/rectangular mask expands smoothly 0% -> 100%.',
+    recommendedDuration: '0.4s - 1.0s',
+    defaultDuration: 0.65,
+    bestApplication: 'Lower thirds, clean headlines, promo cards',
+    settings: ['Duration'],
+    keyframesCompatible: true,
+  },
 
   // F. CAMERA & PHOTO ANIMATIONS
   {
@@ -920,6 +1018,11 @@ export interface EvaluatedAnimTransform {
   glitchOffset: number; // px
   flashAlpha: number; // 0..1 white flash overlay
   typewriterRatio: number; // 0..1
+  shatterProgress: number; // 0..1 (1 = assembled)
+  particleProgress: number; // 0..1 (1 = settled)
+  smokeProgress: number; // 0..1 (1 = smoke cleared)
+  lightSweepProgress: number; // -1 = inactive, 0..1 = sweep position
+  maskExpandProgress: number; // 0..1 (1 = full)
 }
 
 export function evaluateClipAnimationTransform(
@@ -942,6 +1045,11 @@ export function evaluateClipAnimationTransform(
     glitchOffset: 0,
     flashAlpha: 0,
     typewriterRatio: 1,
+    shatterProgress: 1,
+    particleProgress: 1,
+    smokeProgress: 1,
+    lightSweepProgress: -1,
+    maskExpandProgress: 1,
   };
 
   // 1. IN ANIMATION
@@ -1029,7 +1137,47 @@ export function evaluateClipAnimationTransform(
         res.opacity *= p > 0.15 ? 1 : 0.4;
         break;
       case 'in-flash-in':
-        res.flashAlpha += Math.max(0, 1 - p * 1.4) * 0.85;
+        res.flashAlpha += Math.max(0, 1 - p * 1.4) * 0.92;
+        res.scaleX *= 1.12 - 0.12 * easeOut;
+        res.scaleY *= 1.12 - 0.12 * easeOut;
+        break;
+      case 'in-blur-in':
+        res.blur += (1 - easeOut) * 18;
+        res.opacity *= Math.min(1, 0.2 + p * 0.95);
+        res.scaleX *= 1.06 - 0.06 * easeOut;
+        res.scaleY *= 1.06 - 0.06 * easeOut;
+        break;
+      case 'in-flicker-in': {
+        // Multi-pulse electrical tube strike before locking solid after 78%
+        const flicker =
+          p < 0.78
+            ? Math.sin(p * 42) > 0.05
+              ? 0.95
+              : 0.12
+            : 1;
+        res.opacity *= flicker;
+        res.glitchOffset += p < 0.65 ? Math.sin(p * 55) * 3 : 0;
+        break;
+      }
+      case 'in-shatter-reveal':
+        res.shatterProgress = easeOut;
+        res.opacity *= Math.min(1, 0.25 + p * 1.2);
+        break;
+      case 'in-particle-reveal':
+        res.particleProgress = easeOut;
+        res.opacity *= Math.min(1, 0.15 + p * 1.1);
+        break;
+      case 'in-smoke-reveal':
+        res.smokeProgress = easeOut;
+        res.blur += (1 - easeOut) * 9;
+        res.opacity *= Math.min(1, 0.12 + p * 1.05);
+        break;
+      case 'in-light-sweep':
+        res.lightSweepProgress = easeOut;
+        res.clipPercent = Math.min(1, Math.max(0.05, easeOut * 1.05));
+        break;
+      case 'in-mask-expansion':
+        res.maskExpandProgress = Math.max(0.03, easeOut);
         break;
       case 'txt-typewriter':
         res.typewriterRatio = Math.max(0.05, p);

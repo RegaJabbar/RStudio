@@ -29,6 +29,8 @@ export interface TranslationDict {
     emptyState: string;
     clipsCount: string;
     updated: string;
+    chooseVideo: string;
+    chooseVideoBtn: string;
   };
   settings: {
     title: string;
@@ -193,6 +195,8 @@ const en: TranslationDict = {
     emptyState: 'No projects yet. Tap New Project to start editing offline.',
     clipsCount: 'clips',
     updated: 'Updated',
+    chooseVideo: 'Start with Video / Media (Optional)',
+    chooseVideoBtn: 'Choose Video from Device',
   },
   settings: {
     title: 'Settings',
@@ -210,7 +214,7 @@ const en: TranslationDict = {
     offlineEngineDesc: 'All video rendering, captions, segmentation, animations, and Text-to-AI voice synthesis run locally without internet access.',
     aboutSection: 'About',
     versionLabel: 'App Version',
-    versionValue: '0.3.0',
+    versionValue: '0.4.0',
     createdBy: 'Created by Rega Jabbar',
     freeForYou: 'Free for you',
   },
@@ -357,6 +361,8 @@ const ckb: TranslationDict = {
     emptyState: 'هێشتا هیچ پڕۆژەیەک نییە. کرتە لە پڕۆژەی نوێ بکە.',
     clipsCount: 'کلیپ',
     updated: 'نوێکراوەتەوە',
+    chooseVideo: 'دەستپێکردن بە ڤیدیۆ / میدیا (بژاردەیی)',
+    chooseVideoBtn: 'هەڵبژاردنی ڤیدیۆ لە ئامێرەکە',
   },
   settings: {
     title: 'ڕێکخستنەکان',
@@ -374,7 +380,7 @@ const ckb: TranslationDict = {
     offlineEngineDesc: 'هەموو مۆنتاژ، ژێرنووس، بڕین، ئەنیمەیشن و دەنگسازی زیرەک بە تەواوی بێ ئینتەرنێت کاردەکەن.',
     aboutSection: 'دەربارە',
     versionLabel: 'وەشانی ئەپ',
-    versionValue: '0.3.0',
+    versionValue: '0.4.0',
     createdBy: 'Created by Rega Jabbar',
     freeForYou: 'Free for you',
   },
@@ -521,6 +527,8 @@ const ar: TranslationDict = {
     emptyState: 'لا توجد مشاريع بعد. اضغط على مشروع جديد للبدء.',
     clipsCount: 'مقاطع',
     updated: 'محدّث',
+    chooseVideo: 'البدء بفيديو / وسائط (اختياري)',
+    chooseVideoBtn: 'اختر فيديو من الجهاز',
   },
   settings: {
     title: 'الإعدادات',
@@ -538,7 +546,7 @@ const ar: TranslationDict = {
     offlineEngineDesc: 'تعمل جميع عمليات المعالجة والترجمة وعزل الخلفية والحركة وتحويل النص إلى كلام محلياً بالكامل بدون إنترنت.',
     aboutSection: 'حول التطبيق',
     versionLabel: 'إصدار التطبيق',
-    versionValue: '0.3.0',
+    versionValue: '0.4.0',
     createdBy: 'Created by Rega Jabbar',
     freeForYou: 'Free for you',
   },

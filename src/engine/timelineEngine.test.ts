@@ -11,7 +11,9 @@ import {
   getMappedSourceTime,
   hitTestVisualClipAtPoint,
   interpolateClipTransformAtTime,
+  playheadTimeToScrollLeft,
   reorderTrackOrder,
+  scrollLeftToPlayheadTime,
   splitClipAtTime,
   toggleKeyframeAtTime,
   toggleTransformKeyframeBundle,
@@ -20,6 +22,7 @@ import {
 } from './timelineEngine';
 import { ANIMATION_LIBRARY, ANIMATION_RECIPES, evaluateClipAnimationTransform } from './animationLibrary';
 import { ASPECT_RATIO_PRESETS, getCanvasDimensions } from './canvasCompositor';
+import { TEXT_IN_ANIMATIONS, TEXT_STYLE_CARDS, TEXT_TEMPLATES } from './textCatalog';
 
 test('splitClipAtTime splits clip cleanly into two segments preserving total duration', () => {
   const proj = createBlankProject('Test Edit');
@@ -239,4 +242,82 @@ test('getCanvasDimensions supports all 7 aspect ratio presets', () => {
   assert.deepEqual(getCanvasDimensions('3:4'), { width: 600, height: 800 });
   assert.deepEqual(getCanvasDimensions('21:9'), { width: 1008, height: 432 });
 });
+
+test('scrollLeftToPlayheadTime and playheadTimeToScrollLeft map CapCut center-pointer scrolling accurately', () => {
+  assert.equal(scrollLeftToPlayheadTime(0, 50, 12), 0);
+  assert.equal(scrollLeftToPlayheadTime(250, 50, 12), 5);
+  assert.equal(scrollLeftToPlayheadTime(9999, 50, 12), 12);
+  assert.equal(scrollLeftToPlayheadTime(-40, 50, 12), 0);
+
+  assert.equal(playheadTimeToScrollLeft(0, 50), 0);
+  assert.equal(playheadTimeToScrollLeft(4.5, 60), 270);
+});
+
+test('textCatalog includes all 10 templates, 4 new styles, and 12 text animations with valid evaluation', () => {
+  const requiredTemplates = [
+    'Gaming Intro',
+    'Subtitle Pop-up',
+    'Word-by-Word Captions',
+    'Lyrics Animation',
+    'Minimalist Titles',
+    'Cinematic Trailer Titles',
+    'Retro Text',
+    'News Headlines',
+    'Lower Thirds',
+    'Scrolling Credits',
+  ];
+  requiredTemplates.forEach((name) => {
+    assert.ok(TEXT_TEMPLATES.some((t) => t.name === name), `Missing template: ${name}`);
+  });
+
+  const requiredStyles = ['Neon Outline', 'Electric Text', 'Holographic', 'LED Text'];
+  requiredStyles.forEach((name) => {
+    assert.ok(TEXT_STYLE_CARDS.some((s) => s.name === name), `Missing style: ${name}`);
+  });
+
+  const requiredAnims = [
+    'in-rotate-in',
+    'in-flip-in',
+    'txt-typewriter',
+    'in-blur-in',
+    'in-flicker-in',
+    'in-flash-in',
+    'in-glitch-in',
+    'in-shatter-reveal',
+    'in-particle-reveal',
+    'in-smoke-reveal',
+    'in-light-sweep',
+    'in-mask-expansion',
+  ];
+
+  for (const id of requiredAnims) {
+    assert.ok(TEXT_IN_ANIMATIONS.some((a) => a.id === id), `Missing text anim option: ${id}`);
+    const clip = createDefaultClip({
+      trackId: 'track_text',
+      type: 'text',
+      name: id,
+      duration: 3,
+      animation: {
+        inId: id,
+        inDuration: 0.8,
+        outDuration: 0.5,
+        comboDuration: 1.2,
+        loopSpeed: 1,
+        cameraIntensity: 0.5,
+        aiMotionIntensity: 0.5,
+      },
+    });
+    const early = evaluateClipAnimationTransform(clip, 0.25);
+    const done = evaluateClipAnimationTransform(clip, 1.5);
+    assert.ok(Number.isFinite(early.opacity) && Number.isFinite(done.opacity));
+    if (id === 'in-blur-in') assert.ok(early.blur > 1 && done.blur === 0);
+    if (id === 'in-shatter-reveal') assert.ok(early.shatterProgress < 1 && done.shatterProgress === 1);
+    if (id === 'in-particle-reveal') assert.ok(early.particleProgress < 1 && done.particleProgress === 1);
+    if (id === 'in-smoke-reveal') assert.ok(early.smokeProgress < 1 && done.smokeProgress === 1);
+    if (id === 'in-light-sweep') assert.ok(early.lightSweepProgress > 0 && done.lightSweepProgress === -1);
+    if (id === 'in-mask-expansion') assert.ok(early.maskExpandProgress < 1 && done.maskExpandProgress === 1);
+  }
+});
+
+
 

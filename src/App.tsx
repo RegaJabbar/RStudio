@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import type {
   AppSettings,
   AspectRatio,
@@ -11,18 +11,27 @@ import type {
 } from './models/types';
 import { TRANSLATIONS, isRtlLanguage } from './i18n/translations';
 import {
+  collectReferencedMediaIds,
+  deleteProjectAndCleanupStorage,
+  hydrateAuthoritativeProjectsState,
   loadAllMediaAssets,
   loadCustomFonts,
   loadCustomTextPresets,
   loadProjects,
   loadSettings,
+  pruneOrphanMediaAssets,
   saveCustomFonts,
   saveCustomTextPresets,
   saveProjects,
   saveSettings,
+  storeMediaAsset,
 } from './engine/storage';
-import { createBlankProject, uid } from './engine/timelineEngine';
-import { registerStoredCustomFont } from './engine/mediaImport';
+import { createBlankProject, createDefaultClip, uid } from './engine/timelineEngine';
+import {
+  extractVideoThumbnailsAsync,
+  importDeviceMediaFile,
+  registerStoredCustomFont,
+} from './engine/mediaImport';
 import { ProjectsHub } from './ui/ProjectsHub';
 import { SettingsView } from './ui/SettingsView';
 import { BottomHubNav } from './ui/BottomHubNav';
@@ -46,6 +55,9 @@ export default function App() {
   const [mediaMap, setMediaMap] = useState<Map<string, MediaAsset>>(() => new Map());
   const [customFonts, setCustomFonts] = useState<CustomFontAsset[]>(() => loadCustomFonts());
   const [customPresets, setCustomPresets] = useState<CustomTextPreset[]>(() => loadCustomTextPresets());
+  const projectsRef = useRef(projects);
+  projectsRef.current = projects;
+  const hasUserMutatedRef = useRef(false);
 
   const t = TRANSLATIONS[settings.language];
   const isRtl = isRtlLanguage(settings.language);
@@ -62,20 +74,32 @@ export default function App() {
     root.lang = settings.language;
   }, [settings.theme, settings.language, isRtl]);
 
-  // Load persisted IndexedDB media assets & custom fonts on startup
+  // Load persisted IndexedDB media assets, reconcile authoritative projects state, & load custom fonts
   useEffect(() => {
-    loadAllMediaAssets().then((assets) => {
-      if (assets.length > 0) {
+    let cancelled = false;
+    (async () => {
+      const reconciled = await hydrateAuthoritativeProjectsState();
+      if (!cancelled && reconciled && !hasUserMutatedRef.current) {
+        setProjects(reconciled);
+        setActiveProjectId((curr) =>
+          curr && reconciled.some((p) => p.id === curr) ? curr : null
+        );
+      }
+      const assets = await loadAllMediaAssets();
+      if (!cancelled && assets.length > 0) {
         setMediaMap((prev) => {
           const next = new Map(prev);
           assets.forEach((a) => next.set(a.id, a));
           return next;
         });
       }
-    });
+    })();
     customFonts.forEach((f) => {
       registerStoredCustomFont(f);
     });
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   const updateSettings = (patch: Partial<AppSettings>) => {
@@ -87,20 +111,71 @@ export default function App() {
   };
 
   const updateProjectsList = (updater: (prev: Project[]) => Project[]) => {
+    hasUserMutatedRef.current = true;
     setProjects((prev) => {
       const next = updater(prev);
+      projectsRef.current = next;
       saveProjects(next);
       return next;
     });
   };
 
-  const handleCreateProject = (
+  const handleCreateProject = async (
     title: string,
     ratio: AspectRatio,
     res: ResolutionPreset,
-    fps: FpsOption
+    fps: FpsOption,
+    initialFiles?: File[]
   ) => {
     const proj = createBlankProject(title, ratio, res, fps);
+
+    if (initialFiles && initialFiles.length > 0) {
+      const importedAssets = await Promise.all(initialFiles.map((f) => importDeviceMediaFile(f)));
+      let cursor = 0;
+      const initialClips = importedAssets.map((asset) => {
+        const clipType =
+          asset.kind === 'audio' ? 'audio' : asset.kind === 'photo' ? 'photo' : 'video';
+        const trackId = clipType === 'audio' ? 'track_audio' : 'track_video';
+        const dur = Math.max(0.5, Number((asset.duration || 5).toFixed(2)));
+        const clip = createDefaultClip({
+          trackId,
+          type: clipType,
+          name: asset.name,
+          startTime: cursor,
+          duration: dur,
+          sourceDuration: asset.duration || dur,
+          mediaId: asset.id,
+        });
+        cursor = Number((cursor + dur).toFixed(2));
+        return clip;
+      });
+
+      proj.clips = initialClips;
+
+      setMediaMap((prev) => {
+        const next = new Map(prev);
+        importedAssets.forEach((a) => next.set(a.id, a));
+        return next;
+      });
+
+      importedAssets.forEach((asset) => {
+        void storeMediaAsset(asset);
+        if (asset.kind === 'video' && asset.objectUrl) {
+          void extractVideoThumbnailsAsync(asset.objectUrl, asset.duration).then((thumbnails) => {
+            if (thumbnails.length > 0) {
+              const updated = { ...asset, thumbnails };
+              setMediaMap((prev) => {
+                const next = new Map(prev);
+                next.set(asset.id, updated);
+                return next;
+              });
+              void storeMediaAsset(updated);
+            }
+          });
+        }
+      });
+    }
+
     updateProjectsList((prev) => [proj, ...prev]);
     setActiveProjectId(proj.id);
   };
@@ -118,9 +193,37 @@ export default function App() {
     updateProjectsList((prev) => [copy, ...prev]);
   };
 
+  const cleanupUnreferencedMediaInMemory = (remainingProjects: Project[]) => {
+    const referencedIds = collectReferencedMediaIds(remainingProjects);
+    setMediaMap((prev) => {
+      let changed = false;
+      const next = new Map<string, MediaAsset>();
+      prev.forEach((asset, id) => {
+        if (referencedIds.has(id)) {
+          next.set(id, asset);
+        } else {
+          changed = true;
+          if (asset.objectUrl) {
+            try {
+              URL.revokeObjectURL(asset.objectUrl);
+            } catch {
+              // ignore
+            }
+          }
+        }
+      });
+      return changed ? next : prev;
+    });
+  };
+
   const handleDeleteProject = (projectId: string) => {
-    updateProjectsList((prev) => prev.filter((p) => p.id !== projectId));
+    hasUserMutatedRef.current = true;
+    const remaining = projectsRef.current.filter((p) => p.id !== projectId);
+    projectsRef.current = remaining;
+    setProjects(remaining);
     if (activeProjectId === projectId) setActiveProjectId(null);
+    cleanupUnreferencedMediaInMemory(remaining);
+    void deleteProjectAndCleanupStorage(projectId, remaining);
   };
 
   const handleRenameProject = (projectId: string, newTitle: string) => {
@@ -146,7 +249,11 @@ export default function App() {
         onSaveProject={(updated) =>
           updateProjectsList((prev) => prev.map((p) => (p.id === updated.id ? updated : p)))
         }
-        onExitToProjects={() => setActiveProjectId(null)}
+        onExitToProjects={() => {
+          setActiveProjectId(null);
+          cleanupUnreferencedMediaInMemory(projectsRef.current);
+          void pruneOrphanMediaAssets(projectsRef.current);
+        }}
         onAddMediaAssets={(assets) =>
           setMediaMap((prev) => {
             const next = new Map(prev);

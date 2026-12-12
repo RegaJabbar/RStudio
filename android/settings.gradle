@@ -17,6 +17,7 @@ gradle.beforeProject { proj ->
             name = 'GoogleMavenCentralMirror'
             url 'https://maven-central.storage-download.googleapis.com/maven2/'
         }
+        mavenCentral()
     }
     proj.repositories {
         google()
@@ -24,6 +25,7 @@ gradle.beforeProject { proj ->
             name = 'GoogleMavenCentralMirror'
             url 'https://maven-central.storage-download.googleapis.com/maven2/'
         }
+        mavenCentral()
     }
 }
 

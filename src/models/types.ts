@@ -81,7 +81,19 @@ export interface ClipAnimationConfig {
   aiMotionIntensity: number;
 }
 
-export type TextVisualEffect = 'none' | 'neon' | 'metallic-3d' | 'glitch' | 'retro' | 'outline-reveal';
+export type TextVisualEffect =
+  | 'none'
+  | 'neon'
+  | 'neon-outline'
+  | 'electric'
+  | 'holographic'
+  | 'led'
+  | 'metallic-3d'
+  | 'glitch'
+  | 'retro'
+  | 'outline-reveal';
+
+export type TextRevealMode = 'normal' | 'word-by-word' | 'lyrics' | 'credits';
 
 export interface TextStyleConfig {
   fontFamily: string;
@@ -111,6 +123,7 @@ export interface TextStyleConfig {
   wordHighlightColor: string;
   bilingualText?: string;
   templateId?: string;
+  revealMode?: TextRevealMode;
 }
 
 export interface WordTiming {
