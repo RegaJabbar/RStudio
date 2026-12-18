@@ -814,6 +814,174 @@ export const ANIMATION_LIBRARY: AnimationPreset[] = [
     settings: ['Duration'],
     keyframesCompatible: true,
   },
+  {
+    id: 'in-static-noise',
+    name: 'Static Noise Text',
+    category: 'Glitch & CRT',
+    type: 'Text',
+    elements: ['text', 'video', 'photo', 'overlay'],
+    description: 'Adds television-style noise and interference to letters, making the title appear unstable.',
+    visualMovement: 'Scanline slice tears, analog snow clipped to letters, and phosphor jitter settling crisp.',
+    recommendedDuration: '0.5s - 1.4s',
+    defaultDuration: 0.9,
+    bestApplication: 'VHS edits, analog horror, cyberpunk titles, signal hijack intros',
+    settings: ['Duration'],
+    keyframesCompatible: true,
+  },
+  {
+    id: 'in-error-text',
+    name: 'Error Text Animation',
+    category: 'Glitch & Error',
+    type: 'Text',
+    elements: ['text'],
+    description: 'Reveals text with broken characters, digital interruptions, and computer-error styling.',
+    visualMovement: 'Broken glyph decoding, warning brackets, fault badge, and digital dropout bursts.',
+    recommendedDuration: '0.7s - 1.6s',
+    defaultDuration: 1.05,
+    bestApplication: 'Tech channels, coding intros, 404/system crash hooks, sci-fi HUDs',
+    settings: ['Duration'],
+    keyframesCompatible: true,
+  },
+  {
+    id: 'in-rgb-glitch-text',
+    name: 'RGB Glitch Text',
+    category: 'Glitch & RGB',
+    type: 'Text',
+    elements: ['text'],
+    description: 'Tri-channel cyan/magenta chromatic separation spikes inward before snapping razor sharp.',
+    visualMovement: 'Horizontal RGB channel separation with damped high-frequency jitter lock.',
+    recommendedDuration: '0.4s - 0.9s',
+    defaultDuration: 0.65,
+    bestApplication: 'YouTube intros, gaming highlights, cyberpunk titles, Reels hooks',
+    settings: ['Duration'],
+    keyframesCompatible: true,
+  },
+  {
+    id: 'in-corrupted-text',
+    name: 'Corrupted Text',
+    category: 'Glitch & Error',
+    type: 'Text',
+    elements: ['text'],
+    description: 'Scrambled block glyphs and data symbols decode left-to-right into crisp letters without HUD chrome.',
+    visualMovement: 'Deterministic glyph scrambling settling cleanly character by character.',
+    recommendedDuration: '0.6s - 1.3s',
+    defaultDuration: 0.95,
+    bestApplication: 'Hacker boots, sci-fi teasers, mystery reveals, tech channels',
+    settings: ['Duration'],
+    keyframesCompatible: true,
+  },
+  {
+    id: 'in-sliced-text-glitch',
+    name: 'Sliced Text Glitch',
+    category: 'Glitch & Slice',
+    type: 'Text',
+    elements: ['text'],
+    description: 'Splits title into 3 horizontal shear bands that slide opposite directions and slam flush.',
+    visualMovement: 'Opposing top/middle/bottom horizontal mask bands snapping aligned with razor flashes.',
+    recommendedDuration: '0.35s - 0.8s',
+    defaultDuration: 0.55,
+    bestApplication: 'Esports logos, trailer chapter hits, action openers',
+    settings: ['Duration'],
+    keyframesCompatible: true,
+  },
+  {
+    id: 'in-pixel-dissolve',
+    name: 'Pixel Dissolve Text',
+    category: 'Particle & Pixel',
+    type: 'Text',
+    elements: ['text'],
+    description: 'Text breaks into small square particles that disappear, scatter, or assemble to form the title.',
+    visualMovement: 'Offscreen-sampled square pixel tiles fly and rotate inward to assemble into crisp letters.',
+    recommendedDuration: '0.6s - 1.6s',
+    defaultDuration: 0.95,
+    bestApplication: 'Gaming intros, pixel-art reveals, digital transitions, futuristic reels',
+    settings: ['Duration'],
+    keyframesCompatible: true,
+  },
+  {
+    id: 'out-static-noise',
+    name: 'Static Noise Out',
+    category: 'Glitch & CRT',
+    type: 'Out',
+    elements: ['text', 'video', 'photo', 'overlay'],
+    description: 'Title dissolves into television snow and unstable horizontal CRT interference.',
+    visualMovement: 'Increasing static grain, slice tearing, and signal loss fade-out.',
+    recommendedDuration: '0.4s - 1.0s',
+    defaultDuration: 0.65,
+    bestApplication: 'Broadcast sign-offs, glitch transitions, cliffhanger cuts',
+    settings: ['Duration'],
+    keyframesCompatible: true,
+  },
+  {
+    id: 'out-pixel-dissolve',
+    name: 'Pixel Dissolve Out',
+    category: 'Particle & Pixel',
+    type: 'Out',
+    elements: ['text'],
+    description: 'Breaks letters cleanly into scattered square particles that tumble and fade away.',
+    visualMovement: 'Staggered square pixel dispersion with cyan/magenta accent sparks.',
+    recommendedDuration: '0.5s - 1.4s',
+    defaultDuration: 0.85,
+    bestApplication: 'Sci-fi outros, gaming title exits, sleek disappearances',
+    settings: ['Duration'],
+    keyframesCompatible: true,
+  },
+  {
+    id: 'loop-vhs-tracking',
+    name: 'CRT Interference',
+    category: 'Glitch Loop',
+    type: 'Loop',
+    elements: ['text', 'video', 'photo', 'overlay'],
+    description: 'Continuous subtle analog TV static, rolling sync bar, and unstable tracking flicker.',
+    visualMovement: 'Low-amplitude scanline tear pulses + phosphor hum.',
+    recommendedDuration: 'Continuous',
+    defaultDuration: 1.5,
+    bestApplication: 'Found footage, VHS edits, cyberpunk headers',
+    settings: ['Loop Speed'],
+    keyframesCompatible: true,
+  },
+  {
+    id: 'loop-pixel-dissolve',
+    name: 'Pixel Scatter Pulse',
+    category: 'Glitch Loop',
+    type: 'Loop',
+    elements: ['text'],
+    description: 'Subtle living dispersion wave where square particles gently breathe around the title.',
+    visualMovement: 'Oscillating micro-scatter & crisp re-assembly.',
+    recommendedDuration: 'Continuous',
+    defaultDuration: 2.0,
+    bestApplication: 'Music lyric videos, gaming overlays, digital art',
+    settings: ['Loop Speed'],
+    keyframesCompatible: true,
+  },
+  {
+    id: 'combo-signal-overload',
+    name: 'Signal Overload',
+    category: 'Glitch Combo',
+    type: 'Combo',
+    elements: ['video', 'photo', 'overlay', 'text'],
+    description: 'Layered RGB chromatic split, TV interference bursts, and flash spikes across the clip.',
+    visualMovement: 'Periodic overload bursts alternating crisp hold with slice-tear surges.',
+    recommendedDuration: '1.2s - 3.0s',
+    defaultDuration: 2.0,
+    bestApplication: 'High-impact beat drops, montage headers, gaming hooks',
+    settings: ['Duration'],
+    keyframesCompatible: true,
+  },
+  {
+    id: 'combo-rgb-surge',
+    name: 'RGB Surge',
+    category: 'Glitch Combo',
+    type: 'Combo',
+    elements: ['video', 'photo', 'overlay', 'text'],
+    description: 'Harmonic tri-channel chromatic aberration surge with micro-shake sync stutter.',
+    visualMovement: 'Smooth oscillating RGB offset with crisp snap-backs.',
+    recommendedDuration: '1.0s - 2.5s',
+    defaultDuration: 1.6,
+    bestApplication: 'Cyberpunk visuals, EDM edits, tech intros',
+    settings: ['Duration'],
+    keyframesCompatible: true,
+  },
 
   // F. CAMERA & PHOTO ANIMATIONS
   {
@@ -1004,6 +1172,43 @@ export const ANIMATION_RECIPES: AnimationRecipe[] = [
     outDuration: 0.45,
     instructions: 'Apply 3D Flip In (0.6s) + Floating Loop + Zoom Out (0.45s) on PNG logo overlay.',
   },
+  {
+    id: 'recipe-signal-hijack',
+    title: 'Signal Hijack (Static Glitch Combo)',
+    category: 'Glitch Combos',
+    description: 'TV static reveal layered with CRT tracking interference and pixel dissolve exit.',
+    inId: 'in-static-noise',
+    inDuration: 0.9,
+    loopId: 'loop-vhs-tracking',
+    outId: 'out-pixel-dissolve',
+    outDuration: 0.7,
+    instructions: 'Stacks Static Noise In (0.9s) + CRT Interference Loop + Pixel Dissolve Out (0.7s). Best with VHS Static style.',
+  },
+  {
+    id: 'recipe-system-crash',
+    title: 'System Crash 404 (Error Combo)',
+    category: 'Glitch Combos',
+    description: 'Computer-error character decode with neon flicker and glitch tear exit.',
+    inId: 'in-error-text',
+    inDuration: 1.05,
+    loopId: 'loop-flicker',
+    outId: 'out-glitch-out',
+    outDuration: 0.5,
+    instructions: 'Combines Error Text Animation (1.05s) + Neon Flicker + Glitch Out. Pairs with System Error style.',
+  },
+  {
+    id: 'recipe-cyber-overload',
+    title: 'Cyber Overload (RGB Surge Combo)',
+    category: 'Glitch Combos',
+    description: 'Glitch entrance paired with Signal Overload bursts, speed ramp, and static loss exit.',
+    inId: 'in-glitch-in',
+    inDuration: 0.55,
+    comboId: 'combo-signal-overload',
+    outId: 'out-static-noise',
+    outDuration: 0.65,
+    speedPreset: 'montage',
+    instructions: 'Combines Glitch In + Signal Overload Combo + Static Noise Out + Montage speed curve.',
+  },
 ];
 
 export interface EvaluatedAnimTransform {
@@ -1023,6 +1228,12 @@ export interface EvaluatedAnimTransform {
   smokeProgress: number; // 0..1 (1 = smoke cleared)
   lightSweepProgress: number; // -1 = inactive, 0..1 = sweep position
   maskExpandProgress: number; // 0..1 (1 = full)
+  staticNoiseIntensity: number; // 0..1 TV noise & interference strength
+  errorTextProgress: number; // -1 = inactive, 0..1 broken-char decode progress (with HUD)
+  corruptedTextProgress: number; // -1 = inactive, 0..1 broken-char decode (no error badge)
+  slicedTextProgress: number; // -1 = inactive, 0..1 3-band horizontal slice shear settle
+  pixelDissolveAmount: number; // 0 = crisp assembled text, 1 = completely dissolved particles
+  rgbSplitAmount: number; // 0..1 extra RGB chromatic aberration surge
 }
 
 export function evaluateClipAnimationTransform(
@@ -1050,6 +1261,12 @@ export function evaluateClipAnimationTransform(
     smokeProgress: 1,
     lightSweepProgress: -1,
     maskExpandProgress: 1,
+    staticNoiseIntensity: 0,
+    errorTextProgress: -1,
+    corruptedTextProgress: -1,
+    slicedTextProgress: -1,
+    pixelDissolveAmount: 0,
+    rgbSplitAmount: 0,
   };
 
   // 1. IN ANIMATION
@@ -1179,6 +1396,59 @@ export function evaluateClipAnimationTransform(
       case 'in-mask-expansion':
         res.maskExpandProgress = Math.max(0.03, easeOut);
         break;
+      case 'in-static-noise': {
+        // High TV snow & CRT instability tapering cleanly into sharp signal lock
+        const decay = Math.pow(1 - p, 1.35);
+        res.staticNoiseIntensity = Math.max(res.staticNoiseIntensity, Math.min(1, decay * 1.12));
+        res.glitchOffset += decay * Math.sin(p * 68) * 14;
+        res.rgbSplitAmount = Math.max(res.rgbSplitAmount, decay * 0.72);
+        res.opacity *= p < 0.14 ? (Math.sin(p * 95) > 0 ? 0.92 : 0.38) : 1;
+        break;
+      }
+      case 'in-error-text': {
+        res.errorTextProgress = p;
+        // Brief digital interruption stutter shifts during decode
+        const stutter = Math.sin(p * 52) * Math.cos(p * 19);
+        if (Math.abs(stutter) > 0.78 && p < 0.76) {
+          res.offsetX += stutter * 0.018;
+          res.glitchOffset += stutter * 14;
+          res.rgbSplitAmount = Math.max(res.rgbSplitAmount, 0.85);
+        }
+        res.opacity *= p < 0.12 ? 0.55 + p * 3.5 : 1;
+        break;
+      }
+      case 'in-rgb-glitch-text': {
+        const decay = Math.pow(1 - p, 1.3);
+        const snap = Math.sin(p * 64) * Math.cos(p * 23);
+        res.rgbSplitAmount = Math.max(res.rgbSplitAmount, Math.min(1, 0.25 + decay * 1.15));
+        res.glitchOffset += decay * snap * 22;
+        res.offsetX += decay * snap * 0.012;
+        res.scaleX *= 1 + decay * 0.08;
+        res.opacity *= p < 0.08 ? 0.55 + p * 5 : 1;
+        break;
+      }
+      case 'in-corrupted-text': {
+        res.corruptedTextProgress = p;
+        const burst = Math.sin(p * 48) * Math.cos(p * 17);
+        if (Math.abs(burst) > 0.72 && p < 0.78) {
+          res.rgbSplitAmount = Math.max(res.rgbSplitAmount, 0.55);
+          res.glitchOffset += burst * 9;
+        }
+        res.opacity *= p < 0.1 ? 0.5 + p * 5 : 1;
+        break;
+      }
+      case 'in-sliced-text-glitch': {
+        res.slicedTextProgress = p;
+        const decay = Math.pow(1 - p, 1.5);
+        res.rgbSplitAmount = Math.max(res.rgbSplitAmount, decay * 0.65);
+        res.scaleX *= 1.08 - 0.08 * easeOut;
+        res.opacity *= p < 0.1 ? 0.4 + p * 6 : 1;
+        break;
+      }
+      case 'in-pixel-dissolve':
+        // Starts fully scattered (1.0) and smoothly assembles into crisp text (0.0)
+        res.pixelDissolveAmount = Math.max(res.pixelDissolveAmount, Math.pow(1 - p, 1.45));
+        break;
       case 'txt-typewriter':
         res.typewriterRatio = Math.max(0.05, p);
         break;
@@ -1237,6 +1507,15 @@ export function evaluateClipAnimationTransform(
         res.flashAlpha += p * 0.9;
         res.opacity *= 1 - p * 0.6;
         break;
+      case 'out-static-noise':
+        res.staticNoiseIntensity = Math.max(res.staticNoiseIntensity, Math.min(1, p * 1.15));
+        res.glitchOffset += p * Math.sin(p * 62) * 18;
+        res.rgbSplitAmount = Math.max(res.rgbSplitAmount, p * 0.85);
+        res.opacity *= 1 - Math.pow(p, 2.2) * 0.92;
+        break;
+      case 'out-pixel-dissolve':
+        res.pixelDissolveAmount = Math.max(res.pixelDissolveAmount, Math.pow(p, 1.15));
+        break;
     }
   }
 
@@ -1274,6 +1553,27 @@ export function evaluateClipAnimationTransform(
         res.scaleX *= 1 + Math.sin(p * Math.PI * 4) * 0.08;
         res.scaleY *= 1 - Math.sin(p * Math.PI * 4) * 0.08;
         break;
+      case 'combo-signal-overload': {
+        // Periodic high-energy glitch bursts interspersed with clean sharp holds
+        const burst = Math.sin(p * Math.PI * 6);
+        const active = burst > 0.58 ? (burst - 0.58) / 0.42 : 0;
+        if (active > 0) {
+          res.staticNoiseIntensity = Math.max(res.staticNoiseIntensity, active * 0.78);
+          res.rgbSplitAmount = Math.max(res.rgbSplitAmount, active * 0.95);
+          res.glitchOffset += Math.sin(t * 70) * 16 * active;
+          res.flashAlpha += active > 0.82 ? (active - 0.82) * 1.8 : 0;
+          res.scaleX *= 1 + active * 0.05;
+        }
+        break;
+      }
+      case 'combo-rgb-surge': {
+        const wave = Math.abs(Math.sin(p * Math.PI * 4));
+        const surge = wave > 0.55 ? (wave - 0.55) / 0.45 : 0;
+        res.rgbSplitAmount = Math.max(res.rgbSplitAmount, surge * 0.9);
+        res.glitchOffset += Math.sin(t * 44) * 9 * surge;
+        res.offsetX += Math.sin(t * 28) * 0.008 * surge;
+        break;
+      }
     }
   }
 
@@ -1312,6 +1612,18 @@ export function evaluateClipAnimationTransform(
       case 'loop-flicker':
         res.opacity *= Math.sin(phase * 4.5) > -0.7 ? 1 : 0.45;
         break;
+      case 'loop-vhs-tracking': {
+        const trackPulse = Math.pow(Math.max(0, Math.sin(phase * 0.9)), 4);
+        res.staticNoiseIntensity = Math.max(res.staticNoiseIntensity, 0.22 + trackPulse * 0.46);
+        res.rgbSplitAmount = Math.max(res.rgbSplitAmount, 0.16 + trackPulse * 0.35);
+        res.glitchOffset += trackPulse * Math.sin(t * 48) * 8;
+        break;
+      }
+      case 'loop-pixel-dissolve': {
+        const pulse = Math.pow(Math.max(0, Math.sin(phase * 0.55)), 3);
+        res.pixelDissolveAmount = Math.max(res.pixelDissolveAmount, pulse * 0.42);
+        break;
+      }
     }
   }
 

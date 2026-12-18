@@ -6,6 +6,15 @@ import {
   findActiveClipTransitionOverlap,
   getTransitionScratchCanvases,
 } from './transitionEngine';
+import {
+  corruptTextDeterministic,
+  getOrSamplePixelDissolveTiles,
+  hash2D,
+  renderErrorTextOverlay,
+  renderPixelDissolveParticles,
+  renderStaticNoiseTextLayer,
+} from './glitchTextEngine';
+import { applyGlitchEffectToFrame } from './glitchFxEngine';
 
 export interface FilterPreset {
   id: string;
@@ -202,11 +211,28 @@ function renderSingleVisualClipToContext(
       ctx.fillRect(-boxW / 2, -boxH / 2, boxW, boxH);
     }
 
-    if (Math.abs(animEval.glitchOffset) > 0.5) {
-      ctx.fillStyle = 'rgba(6, 182, 212, 0.25)';
-      ctx.fillRect(-boxW / 2 + animEval.glitchOffset, -boxH * 0.18, boxW, boxH * 0.14);
-      ctx.fillStyle = 'rgba(236, 72, 153, 0.25)';
-      ctx.fillRect(-boxW / 2 - animEval.glitchOffset, boxH * 0.08, boxW, boxH * 0.12);
+    if (Math.abs(animEval.glitchOffset) > 0.5 || animEval.rgbSplitAmount > 0.05) {
+      const splitPx = animEval.glitchOffset + animEval.rgbSplitAmount * 12;
+      ctx.fillStyle = `rgba(6, 182, 212, ${(0.22 + animEval.rgbSplitAmount * 0.18).toFixed(2)})`;
+      ctx.fillRect(-boxW / 2 + splitPx, -boxH * 0.18, boxW, boxH * 0.14);
+      ctx.fillStyle = `rgba(236, 72, 153, ${(0.22 + animEval.rgbSplitAmount * 0.18).toFixed(2)})`;
+      ctx.fillRect(-boxW / 2 - splitPx, boxH * 0.08, boxW, boxH * 0.12);
+    }
+
+    if (animEval.staticNoiseIntensity > 0.04) {
+      const k = animEval.staticNoiseIntensity;
+      const frameSeed = Math.floor(localTime * 24);
+      ctx.save();
+      const linesCount = Math.round(18 + k * 42);
+      for (let i = 0; i < linesCount; i++) {
+        const ny = -boxH / 2 + hash2D(i, frameSeed, 101) * boxH;
+        const nx = -boxW / 2 + hash2D(i, frameSeed, 202) * boxW;
+        const nw = 16 + hash2D(i, frameSeed, 303) * boxW * 0.35;
+        const bright = hash2D(i, frameSeed, 404) > 0.45 ? 255 : 0;
+        ctx.fillStyle = `rgba(${bright},${bright},${bright},${(0.16 * k).toFixed(2)})`;
+        ctx.fillRect(nx, ny, nw, 2);
+      }
+      ctx.restore();
     }
   } else if (clip.type === 'text') {
     const dims = drawTextLayer(ctx, clip, localTime, animEval, width, height);
@@ -368,6 +394,38 @@ export function renderProjectFrame(
       } else {
         continue;
       }
+    }
+
+    // Full-frame post-process effect clips run at root un-transformed canvas coordinates
+    if (clip.type === 'effect') {
+      const localTime = playhead - clip.startTime;
+      const intensity = Math.max(0, Math.min(1, clip.effectIntensity ?? clip.transform.opacity ?? 0.85));
+      ctx.save();
+      if (clip.blendMode && clip.blendMode !== 'normal') {
+        ctx.globalCompositeOperation = mapBlendMode(clip.blendMode);
+      }
+      applyGlitchEffectToFrame(
+        ctx,
+        clip.effectKind || 'rgb-glitch',
+        localTime,
+        Math.max(0.1, clip.duration),
+        width,
+        height,
+        intensity
+      );
+      ctx.restore();
+      hitBoxes.set(clip.id, {
+        clipId: clip.id,
+        cx: 0,
+        cy: 0,
+        halfW: 0.48,
+        halfH: 0.48,
+        rotRad: 0,
+      });
+      if (clip.id === selectedClipId) {
+        selectedBounds = { cx: width * 0.5, cy: height * 0.5, w: width - 4, h: height - 4, rot: 0 };
+      }
+      continue;
     }
 
     const m = renderSingleVisualClipToContext(
@@ -755,11 +813,30 @@ function drawTextLayer(
     }
   }
 
+  // Error Text (#39) & Corrupted Text (#35): deterministic broken-char corruption & decoding
+  const hasErrorAnim = animEval.errorTextProgress >= 0;
+  const hasCorruptedAnim = animEval.corruptedTextProgress >= 0;
+  const hasErrorStyle = style?.visualEffect === 'terminal-error';
+  const decodeProgress = hasErrorAnim
+    ? animEval.errorTextProgress
+    : hasCorruptedAnim
+      ? animEval.corruptedTextProgress
+      : 0.9;
+  const errorInfo =
+    hasErrorAnim || hasCorruptedAnim || hasErrorStyle
+      ? corruptTextDeterministic(text, decodeProgress, localTime, Math.max(1, text.length * 37))
+      : null;
+
+  if ((hasErrorAnim || hasCorruptedAnim) && errorInfo) {
+    text = errorInfo.displayText;
+  }
+
   const fontSize = style?.fontSize ?? 42;
   const fontWeight = style?.fontWeight ?? 700;
   const fontStyle = style?.fontStyle ?? 'normal';
   const fontFamily = style?.fontFamily ?? 'Plus Jakarta Sans';
-  ctx.font = `${fontStyle} ${fontWeight} ${fontSize}px "${fontFamily}", system-ui, sans-serif`;
+  const fontDecl = `${fontStyle} ${fontWeight} ${fontSize}px "${fontFamily}", system-ui, sans-serif`;
+  ctx.font = fontDecl;
   ctx.textBaseline = 'middle';
   ctx.textAlign = style?.alignment || 'center';
   if ('letterSpacing' in ctx && typeof style?.letterSpacing === 'number') {
@@ -836,10 +913,10 @@ function drawTextLayer(
   }
 
   // Determine fill style (solid, Holographic rainbow metallic gradient, etc.)
-  const resolveFillStyle = (): string | CanvasGradient => {
+  const resolveFillStyle = (targetCtx: CanvasRenderingContext2D): string | CanvasGradient => {
     if (style?.visualEffect === 'holographic') {
       const shift = (localTime * 0.35) % 1;
-      const holo = ctx.createLinearGradient(-maxW / 2 - 40, -totalH / 2, maxW / 2 + 40, totalH / 2);
+      const holo = targetCtx.createLinearGradient(-maxW / 2 - 40, -totalH / 2, maxW / 2 + 40, totalH / 2);
       holo.addColorStop(0, '#22D3EE');
       holo.addColorStop(Math.max(0.05, Math.min(0.95, 0.25 + shift * 0.25)), '#A78BFA');
       holo.addColorStop(Math.max(0.1, Math.min(0.95, 0.55 + Math.sin(localTime * 2) * 0.1)), '#F472B6');
@@ -848,7 +925,7 @@ function drawTextLayer(
       return holo;
     }
     if (style?.visualEffect === 'metallic-3d') {
-      const met = ctx.createLinearGradient(0, -totalH / 2, 0, totalH / 2);
+      const met = targetCtx.createLinearGradient(0, -totalH / 2, 0, totalH / 2);
       met.addColorStop(0, '#FFFFFF');
       met.addColorStop(0.45, style.color || '#E2E8F0');
       met.addColorStop(0.6, '#94A3B8');
@@ -858,212 +935,359 @@ function drawTextLayer(
     return style?.color || '#FFFFFF';
   };
 
-  // Shadow & Glow Setup
-  ctx.save();
-  if (
-    (style?.glowIntensity ?? 0) > 0 ||
-    style?.visualEffect === 'neon' ||
-    style?.visualEffect === 'neon-outline' ||
-    style?.visualEffect === 'electric' ||
-    style?.visualEffect === 'led'
-  ) {
-    const defaultGlow =
-      style?.visualEffect === 'electric'
-        ? '#38BDF8'
-        : style?.visualEffect === 'led'
-          ? '#F59E0B'
-          : '#06B6D4';
-    ctx.shadowColor = style?.glowColor || style?.color || defaultGlow;
-    ctx.shadowBlur = Math.max(14, style?.glowIntensity || 20);
-    ctx.shadowOffsetX = 0;
-    ctx.shadowOffsetY = 0;
-  } else if ((style?.shadowOpacity ?? 0) > 0) {
-    const rad = ((style?.shadowAngle ?? 135) * Math.PI) / 180;
-    const dist = style?.shadowOffset ?? 4;
-    ctx.shadowColor = style?.shadowColor || 'rgba(0,0,0,0.75)';
-    ctx.shadowBlur = style?.shadowBlur ?? 8;
-    ctx.shadowOffsetX = Math.cos(rad) * dist;
-    ctx.shadowOffsetY = Math.sin(rad) * dist;
-  }
+  // Pixel Dissolve Text: rasterize actual glyphs into cached square particle tiles
+  const dissolveAmt = animEval.pixelDissolveAmount;
+  const isStaticActive =
+    animEval.staticNoiseIntensity > 0.02 || style?.visualEffect === 'vhs-static';
+  const effectiveStaticIntensity = Math.max(
+    animEval.staticNoiseIntensity,
+    style?.visualEffect === 'vhs-static' ? 0.34 : 0
+  );
 
-  // Shatter Reveal transform scatter when assembling
-  const shatterRemain = 1 - animEval.shatterProgress;
+  // Encapsulate glyph rendering so Static Noise can slice-tear & clip snow to alpha cleanly
+  const renderTextBody = (targetCtx: CanvasRenderingContext2D) => {
+    targetCtx.save();
+    targetCtx.font = fontDecl;
+    targetCtx.textBaseline = 'middle';
+    targetCtx.textAlign = style?.alignment || 'center';
+    if ('letterSpacing' in targetCtx && typeof style?.letterSpacing === 'number') {
+      (targetCtx as CanvasRenderingContext2D & { letterSpacing: string }).letterSpacing = `${style.letterSpacing}px`;
+    }
+    targetCtx.direction = /[\u0600-\u06FF]/.test(text) ? 'rtl' : 'ltr';
 
-  // Curved / Arc text rendering
-  if (style && Math.abs(style.curveRadius) > 5) {
-    const radius = Math.max(90, 420 - Math.abs(style.curveRadius) * 3);
-    const upward = style.curveRadius > 0;
-    const chars = text.split('');
-    const totalAngle = Math.min(Math.PI * 1.4, maxW / radius);
-    const startAngle = -totalAngle / 2;
-    const angleStep = chars.length > 1 ? totalAngle / (chars.length - 1) : 0;
+    if (
+      (style?.glowIntensity ?? 0) > 0 ||
+      style?.visualEffect === 'neon' ||
+      style?.visualEffect === 'neon-outline' ||
+      style?.visualEffect === 'electric' ||
+      style?.visualEffect === 'led' ||
+      style?.visualEffect === 'terminal-error' ||
+      style?.visualEffect === 'cyber-prism' ||
+      style?.visualEffect === 'vhs-static'
+    ) {
+      const defaultGlow =
+        style?.visualEffect === 'electric'
+          ? '#38BDF8'
+          : style?.visualEffect === 'led'
+            ? '#F59E0B'
+            : style?.visualEffect === 'terminal-error'
+              ? '#EF4444'
+              : style?.visualEffect === 'cyber-prism'
+                ? '#EC4899'
+                : '#06B6D4';
+      targetCtx.shadowColor = style?.glowColor || style?.color || defaultGlow;
+      targetCtx.shadowBlur = Math.max(12, style?.glowIntensity || 18);
+      targetCtx.shadowOffsetX = 0;
+      targetCtx.shadowOffsetY = 0;
+    } else if ((style?.shadowOpacity ?? 0) > 0) {
+      const rad = ((style?.shadowAngle ?? 135) * Math.PI) / 180;
+      const dist = style?.shadowOffset ?? 4;
+      targetCtx.shadowColor = style?.shadowColor || 'rgba(0,0,0,0.75)';
+      targetCtx.shadowBlur = style?.shadowBlur ?? 8;
+      targetCtx.shadowOffsetX = Math.cos(rad) * dist;
+      targetCtx.shadowOffsetY = Math.sin(rad) * dist;
+    }
 
-    chars.forEach((ch, idx) => {
-      const a = startAngle + idx * angleStep;
-      ctx.save();
-      if (shatterRemain > 0.01) {
-        const sxOff = Math.sin(idx * 4.7) * shatterRemain * 58;
-        const syOff = Math.cos(idx * 3.1) * shatterRemain * 42;
-        ctx.translate(sxOff, syOff);
-        ctx.rotate(((idx % 2 === 0 ? 1 : -1) * shatterRemain * 35 * Math.PI) / 180);
-      }
-      if (upward) {
-        ctx.translate(Math.sin(a) * radius, radius - Math.cos(a) * radius);
-        ctx.rotate(a);
-      } else {
-        ctx.translate(Math.sin(a) * radius, -radius + Math.cos(a) * radius);
-        ctx.rotate(-a);
-      }
-      if (style.visualEffect === 'neon-outline' || style.visualEffect === 'outline-reveal') {
-        ctx.strokeStyle = style.visualEffect === 'neon-outline' ? style.glowColor || style.color : style.color;
-        ctx.lineWidth = Math.max(2, (style.strokeWidth || 2) * 1.6);
-        ctx.strokeText(ch, 0, 0);
-        if (style.visualEffect === 'neon-outline') {
-          ctx.shadowBlur = 4;
-          ctx.strokeStyle = '#FFFFFF';
-          ctx.lineWidth = 1;
-          ctx.strokeText(ch, 0, 0);
+    const shatterRemain = 1 - animEval.shatterProgress;
+
+    if (style && Math.abs(style.curveRadius) > 5) {
+      const radius = Math.max(90, 420 - Math.abs(style.curveRadius) * 3);
+      const upward = style.curveRadius > 0;
+      const chars = text.split('');
+      const totalAngle = Math.min(Math.PI * 1.4, maxW / radius);
+      const startAngle = -totalAngle / 2;
+      const angleStep = chars.length > 1 ? totalAngle / (chars.length - 1) : 0;
+
+      chars.forEach((ch, idx) => {
+        const a = startAngle + idx * angleStep;
+        targetCtx.save();
+        if (shatterRemain > 0.01) {
+          const sxOff = Math.sin(idx * 4.7) * shatterRemain * 58;
+          const syOff = Math.cos(idx * 3.1) * shatterRemain * 42;
+          targetCtx.translate(sxOff, syOff);
+          targetCtx.rotate(((idx % 2 === 0 ? 1 : -1) * shatterRemain * 35 * Math.PI) / 180);
         }
-      } else {
-        if ((style.strokeWidth ?? 0) > 0) {
-          ctx.strokeStyle = style.strokeColor;
-          ctx.lineWidth = style.strokeWidth * 2;
-          ctx.strokeText(ch, 0, 0);
+        if (upward) {
+          targetCtx.translate(Math.sin(a) * radius, radius - Math.cos(a) * radius);
+          targetCtx.rotate(a);
+        } else {
+          targetCtx.translate(Math.sin(a) * radius, -radius + Math.cos(a) * radius);
+          targetCtx.rotate(-a);
         }
-        ctx.fillStyle = resolveFillStyle();
-        ctx.fillText(ch, 0, 0);
-      }
-      ctx.restore();
-    });
-  } else {
-    // Word highlight / Lyrics / Word-by-Word / Standard Lines
-    const hasWordHighlight =
-      revealMode === 'lyrics' ||
-      clip.animation.inId === 'txt-word-highlight' ||
-      clip.animation.comboId === 'txt-word-highlight' ||
-      (clip.captionsWords && clip.captionsWords.length > 0 && clip.name.toLowerCase().includes('caption'));
+        if (style.visualEffect === 'neon-outline' || style.visualEffect === 'outline-reveal') {
+          targetCtx.strokeStyle = style.visualEffect === 'neon-outline' ? style.glowColor || style.color : style.color;
+          targetCtx.lineWidth = Math.max(2, (style.strokeWidth || 2) * 1.6);
+          targetCtx.strokeText(ch, 0, 0);
+          if (style.visualEffect === 'neon-outline') {
+            targetCtx.shadowBlur = 4;
+            targetCtx.strokeStyle = '#FFFFFF';
+            targetCtx.lineWidth = 1;
+            targetCtx.strokeText(ch, 0, 0);
+          }
+        } else {
+          if ((style.strokeWidth ?? 0) > 0) {
+            targetCtx.strokeStyle = style.strokeColor;
+            targetCtx.lineWidth = style.strokeWidth * 2;
+            targetCtx.strokeText(ch, 0, 0);
+          }
+          targetCtx.fillStyle = resolveFillStyle(targetCtx);
+          targetCtx.fillText(ch, 0, 0);
+        }
+        targetCtx.restore();
+      });
+    } else {
+      const hasWordHighlight =
+        revealMode === 'lyrics' ||
+        clip.animation.inId === 'txt-word-highlight' ||
+        clip.animation.comboId === 'txt-word-highlight' ||
+        (clip.captionsWords && clip.captionsWords.length > 0 && clip.name.toLowerCase().includes('caption'));
 
-    lines.forEach((line, lineIdx) => {
-      const ly = -totalH / 2 + lineH * (lineIdx + 0.5);
-      const lx =
-        style?.alignment === 'left'
-          ? -maxW / 2
-          : style?.alignment === 'right'
-            ? maxW / 2
-            : 0;
+      lines.forEach((line, lineIdx) => {
+        const ly = -totalH / 2 + lineH * (lineIdx + 0.5);
+        const lx =
+          style?.alignment === 'left'
+            ? -maxW / 2
+            : style?.alignment === 'right'
+              ? maxW / 2
+              : 0;
 
-      ctx.save();
-      if (shatterRemain > 0.01) {
-        const dir = lineIdx % 2 === 0 ? 1 : -1;
-        ctx.translate(dir * shatterRemain * 56, (lineIdx - lines.length / 2) * shatterRemain * 28);
-        ctx.rotate((dir * shatterRemain * 18 * Math.PI) / 180);
-      }
+        targetCtx.save();
+        if (shatterRemain > 0.01) {
+          const dir = lineIdx % 2 === 0 ? 1 : -1;
+          targetCtx.translate(dir * shatterRemain * 56, (lineIdx - lines.length / 2) * shatterRemain * 28);
+          targetCtx.rotate((dir * shatterRemain * 18 * Math.PI) / 180);
+        }
 
-      // Glitch / 3D metallic / Retro offset shadow passes
-      if (style?.visualEffect === 'glitch' || Math.abs(animEval.glitchOffset) > 0.5) {
-        ctx.fillStyle = '#06B6D4';
-        ctx.fillText(line, lx - 3 + animEval.glitchOffset * 0.35, ly);
-        ctx.fillStyle = '#EC4899';
-        ctx.fillText(line, lx + 3 - animEval.glitchOffset * 0.35, ly);
-      } else if (style?.visualEffect === 'metallic-3d') {
-        ctx.fillStyle = '#1E293B';
-        ctx.fillText(line, lx + 3.5, ly + 3.5);
-      } else if (style?.visualEffect === 'retro') {
-        ctx.fillStyle = '#D97706';
-        ctx.fillText(line, lx + 3, ly + 3);
-        ctx.fillStyle = '#92400E';
-        ctx.fillText(line, lx + 5, ly + 5);
-      }
+        // Glitch / Cyber Prism / Error / RGB Surge chromatic split passes (crisp, zero shadow smear)
+        const rgbSplit = animEval.rgbSplitAmount;
+        if (
+          style?.visualEffect === 'glitch' ||
+          style?.visualEffect === 'cyber-prism' ||
+          style?.visualEffect === 'terminal-error' ||
+          Math.abs(animEval.glitchOffset) > 0.5 ||
+          rgbSplit > 0.04
+        ) {
+          const prevShadowBlur = targetCtx.shadowBlur;
+          targetCtx.shadowBlur = 0;
+          const splitDist =
+            style?.visualEffect === 'cyber-prism'
+              ? 4.5 + rgbSplit * 8 + Math.sin(localTime * 18) * 1.5
+              : 3 + rgbSplit * 7;
+          const off = animEval.glitchOffset * 0.35;
+          targetCtx.fillStyle = '#06B6D4';
+          targetCtx.fillText(line, lx - splitDist + off, ly);
+          targetCtx.fillStyle = style?.visualEffect === 'terminal-error' ? '#EF4444' : '#EC4899';
+          targetCtx.fillText(line, lx + splitDist - off, ly);
+          if (style?.visualEffect === 'cyber-prism' || rgbSplit > 0.35) {
+            targetCtx.fillStyle = 'rgba(253, 224, 71, 0.55)';
+            targetCtx.fillText(line, lx + off * 0.5, ly - 1.5);
+          }
+          targetCtx.shadowBlur = prevShadowBlur;
+        } else if (style?.visualEffect === 'metallic-3d') {
+          const prevShadowBlur = targetCtx.shadowBlur;
+          targetCtx.shadowBlur = 0;
+          targetCtx.fillStyle = '#1E293B';
+          targetCtx.fillText(line, lx + 3.5, ly + 3.5);
+          targetCtx.shadowBlur = prevShadowBlur;
+        } else if (style?.visualEffect === 'retro') {
+          const prevShadowBlur = targetCtx.shadowBlur;
+          targetCtx.shadowBlur = 0;
+          targetCtx.fillStyle = '#D97706';
+          targetCtx.fillText(line, lx + 3, ly + 3);
+          targetCtx.fillStyle = '#92400E';
+          targetCtx.fillText(line, lx + 5, ly + 5);
+          targetCtx.shadowBlur = prevShadowBlur;
+        }
 
-      if (hasWordHighlight && clip.captionsWords && clip.captionsWords.length > 0 && lineIdx === 0) {
-        const words = line.split(/\s+/).filter(Boolean);
-        const totalLineW = ctx.measureText(line).width;
-        let cursorX = -totalLineW / 2;
-        ctx.textAlign = 'left';
-        words.forEach((w, wi) => {
-          const wt = clip.captionsWords?.[wi];
-          const isActive = wt ? localTime >= wt.start && localTime <= wt.end : false;
+        if (hasWordHighlight && clip.captionsWords && clip.captionsWords.length > 0 && lineIdx === 0) {
+          const words = line.split(/\s+/).filter(Boolean);
+          const totalLineW = targetCtx.measureText(line).width;
+          let cursorX = -totalLineW / 2;
+          targetCtx.textAlign = 'left';
+          words.forEach((w, wi) => {
+            const wt = clip.captionsWords?.[wi];
+            const isActive = wt ? localTime >= wt.start && localTime <= wt.end : false;
+            if ((style?.strokeWidth ?? 0) > 0) {
+              targetCtx.strokeStyle = style?.strokeColor || '#000000';
+              targetCtx.lineWidth = (style?.strokeWidth ?? 2) * 2;
+              targetCtx.strokeText(w, cursorX, ly);
+            }
+            targetCtx.fillStyle = isActive ? style?.wordHighlightColor || '#22D3EE' : resolveFillStyle(targetCtx);
+            targetCtx.fillText(w, cursorX, ly);
+            cursorX += targetCtx.measureText(w + ' ').width;
+          });
+          targetCtx.textAlign = style?.alignment || 'center';
+        } else if (style?.visualEffect === 'neon-outline') {
+          targetCtx.strokeStyle = style.glowColor || style.color || '#22D3EE';
+          targetCtx.lineWidth = Math.max(2.5, (style.strokeWidth || 2) * 1.8);
+          targetCtx.strokeText(line, lx, ly);
+          targetCtx.save();
+          targetCtx.shadowBlur = 4;
+          targetCtx.strokeStyle = '#FFFFFF';
+          targetCtx.lineWidth = 1;
+          targetCtx.strokeText(line, lx, ly);
+          targetCtx.restore();
+        } else if (style?.visualEffect === 'outline-reveal') {
+          targetCtx.strokeStyle = style.color || '#FFFFFF';
+          targetCtx.lineWidth = 2.5;
+          targetCtx.strokeText(line, lx, ly);
+        } else {
           if ((style?.strokeWidth ?? 0) > 0) {
-            ctx.strokeStyle = style?.strokeColor || '#000000';
-            ctx.lineWidth = (style?.strokeWidth ?? 2) * 2;
-            ctx.strokeText(w, cursorX, ly);
+            targetCtx.strokeStyle = style?.strokeColor || '#000000';
+            targetCtx.lineWidth = (style?.strokeWidth ?? 2) * 2;
+            targetCtx.strokeText(line, lx, ly);
           }
-          ctx.fillStyle = isActive ? style?.wordHighlightColor || '#22D3EE' : resolveFillStyle();
-          ctx.fillText(w, cursorX, ly);
-          cursorX += ctx.measureText(w + ' ').width;
-        });
-        ctx.textAlign = style?.alignment || 'center';
-      } else if (style?.visualEffect === 'neon-outline') {
-        ctx.strokeStyle = style.glowColor || style.color || '#22D3EE';
-        ctx.lineWidth = Math.max(2.5, (style.strokeWidth || 2) * 1.8);
-        ctx.strokeText(line, lx, ly);
-        ctx.save();
-        ctx.shadowBlur = 4;
-        ctx.strokeStyle = '#FFFFFF';
-        ctx.lineWidth = 1;
-        ctx.strokeText(line, lx, ly);
-        ctx.restore();
-      } else if (style?.visualEffect === 'outline-reveal') {
-        ctx.strokeStyle = style.color || '#FFFFFF';
-        ctx.lineWidth = 2.5;
-        ctx.strokeText(line, lx, ly);
-      } else {
-        if ((style?.strokeWidth ?? 0) > 0) {
-          ctx.strokeStyle = style?.strokeColor || '#000000';
-          ctx.lineWidth = (style?.strokeWidth ?? 2) * 2;
-          ctx.strokeText(line, lx, ly);
-        }
-        ctx.fillStyle = resolveFillStyle();
-        ctx.fillText(line, lx, ly);
+          targetCtx.fillStyle = resolveFillStyle(targetCtx);
+          targetCtx.fillText(line, lx, ly);
 
-        // Holographic specular highlight streak across letters
-        if (style?.visualEffect === 'holographic') {
-          ctx.save();
-          ctx.shadowBlur = 0;
-          ctx.strokeStyle = 'rgba(255,255,255,0.55)';
-          ctx.lineWidth = 1;
-          ctx.strokeText(line, lx, ly);
-          ctx.restore();
+          // Cyber Prism horizontal scanline glint
+          if (style?.visualEffect === 'cyber-prism') {
+            targetCtx.save();
+            targetCtx.shadowBlur = 0;
+            targetCtx.fillStyle = 'rgba(9, 9, 11, 0.25)';
+            for (let sy = ly - lineH * 0.4; sy < ly + lineH * 0.4; sy += 4) {
+              targetCtx.fillRect(-maxW / 2 - 6, sy, maxW + 12, 1.1);
+            }
+            targetCtx.restore();
+          }
+
+          if (style?.visualEffect === 'holographic') {
+            targetCtx.save();
+            targetCtx.shadowBlur = 0;
+            targetCtx.strokeStyle = 'rgba(255,255,255,0.55)';
+            targetCtx.lineWidth = 1;
+            targetCtx.strokeText(line, lx, ly);
+            targetCtx.restore();
+          }
+
+          if (style?.visualEffect === 'led') {
+            targetCtx.save();
+            targetCtx.shadowBlur = 0;
+            targetCtx.fillStyle = 'rgba(9, 9, 11, 0.42)';
+            const dotGap = Math.max(4, Math.round(fontSize / 9));
+            for (let dy = -lineH * 0.48; dy < lineH * 0.48; dy += dotGap) {
+              targetCtx.fillRect(-maxW / 2 - 4, ly + dy, maxW + 8, 1.3);
+            }
+            for (let dx = -maxW / 2; dx < maxW / 2; dx += dotGap) {
+              targetCtx.fillRect(dx, ly - lineH * 0.48, 1.2, lineH * 0.96);
+            }
+            targetCtx.restore();
+          }
         }
 
-        // LED Text dot-matrix illuminated grid overlay
-        if (style?.visualEffect === 'led') {
-          ctx.save();
-          ctx.shadowBlur = 0;
-          ctx.fillStyle = 'rgba(9, 9, 11, 0.42)';
-          const dotGap = Math.max(4, Math.round(fontSize / 9));
-          for (let dy = -lineH * 0.48; dy < lineH * 0.48; dy += dotGap) {
-            ctx.fillRect(-maxW / 2 - 4, ly + dy, maxW + 8, 1.3);
-          }
-          for (let dx = -maxW / 2; dx < maxW / 2; dx += dotGap) {
-            ctx.fillRect(dx, ly - lineH * 0.48, 1.2, lineH * 0.96);
-          }
-          ctx.restore();
+        // Terminal blinking cursor on error animation final line
+        if (errorInfo?.cursorVisible && lineIdx === lines.length - 1 && hasErrorAnim) {
+          const lineW = targetCtx.measureText(line).width;
+          const cursorX =
+            style?.alignment === 'left'
+              ? lx + lineW + 4
+              : style?.alignment === 'right'
+                ? lx + 4
+                : lineW / 2 + 4;
+          targetCtx.fillStyle = '#EF4444';
+          targetCtx.fillRect(cursorX, ly - fontSize * 0.36, Math.max(6, fontSize * 0.24), fontSize * 0.72);
         }
+
+        targetCtx.restore();
+      });
+
+      if (revealMode === 'lyrics') {
+        targetCtx.save();
+        targetCtx.shadowBlur = 8;
+        targetCtx.shadowColor = style?.wordHighlightColor || '#F472B6';
+        targetCtx.fillStyle = 'rgba(255,255,255,0.18)';
+        targetCtx.fillRect(-maxW / 2, totalH / 2 + 4, maxW, 3);
+        targetCtx.fillStyle = style?.wordHighlightColor || '#F472B6';
+        targetCtx.fillRect(-maxW / 2, totalH / 2 + 4, maxW * clipProg, 3);
+        targetCtx.restore();
       }
 
-      ctx.restore();
-    });
+      if (style?.bilingualText) {
+        targetCtx.font = `500 ${Math.round(fontSize * 0.56)}px "${fontFamily}", system-ui, sans-serif`;
+        targetCtx.fillStyle = style.templateId === 'tpl-lower-thirds' ? '#22D3EE' : '#A5F3FC';
+        targetCtx.fillText(style.bilingualText, 0, totalH / 2 - fontSize * 0.35);
+      }
+    }
+    targetCtx.restore();
+  };
 
-    // Lyrics animated karaoke progress underline bar
-    if (revealMode === 'lyrics') {
+  // Sliced Text Glitch (#36): 3 opposing horizontal shear bands snapping flush
+  const slicedProg = animEval.slicedTextProgress;
+  if (slicedProg >= 0 && slicedProg < 0.985) {
+    const decay = Math.pow(1 - slicedProg, 1.45);
+    const bandOffsets = [
+      Math.sin(localTime * 55 + 0.5) * 44 * decay - 22 * decay,
+      Math.cos(localTime * 61 + 1.7) * 28 * decay + 18 * decay,
+      Math.sin(localTime * 49 + 3.1) * 38 * decay - 16 * decay,
+    ];
+    const bandTops = [-boxH * 0.58, -boxH * 0.16, boxH * 0.18];
+    const bandHeights = [boxH * 0.44, boxH * 0.36, boxH * 0.46];
+    for (let bi = 0; bi < 3; bi++) {
       ctx.save();
-      ctx.shadowBlur = 8;
-      ctx.shadowColor = style?.wordHighlightColor || '#F472B6';
-      ctx.fillStyle = 'rgba(255,255,255,0.18)';
-      ctx.fillRect(-maxW / 2, totalH / 2 + 4, maxW, 3);
-      ctx.fillStyle = style?.wordHighlightColor || '#F472B6';
-      ctx.fillRect(-maxW / 2, totalH / 2 + 4, maxW * clipProg, 3);
+      ctx.beginPath();
+      ctx.rect(-boxW * 0.9, bandTops[bi], boxW * 1.8, bandHeights[bi]);
+      ctx.clip();
+      ctx.translate(bandOffsets[bi], 0);
+      if (isStaticActive) {
+        renderStaticNoiseTextLayer(ctx, renderTextBody, boxW, boxH, localTime, effectiveStaticIntensity);
+      } else {
+        renderTextBody(ctx);
+      }
       ctx.restore();
     }
-
-    if (style?.bilingualText) {
-      ctx.font = `500 ${Math.round(fontSize * 0.56)}px "${fontFamily}", system-ui, sans-serif`;
-      ctx.fillStyle = style.templateId === 'tpl-lower-thirds' ? '#22D3EE' : '#A5F3FC';
-      ctx.fillText(style.bilingualText, 0, totalH / 2 - fontSize * 0.35);
+    // Crisp razor cut lines between slices during peak split
+    if (decay > 0.12) {
+      ctx.save();
+      ctx.fillStyle = `rgba(34, 211, 238, ${(0.75 * decay).toFixed(2)})`;
+      ctx.fillRect(-boxW * 0.6, bandTops[1], boxW * 1.2, 1.8);
+      ctx.fillStyle = `rgba(236, 72, 153, ${(0.75 * decay).toFixed(2)})`;
+      ctx.fillRect(-boxW * 0.6, bandTops[2], boxW * 1.2, 1.8);
+      ctx.restore();
     }
+  } else if (dissolveAmt > 0.015) {
+    // Draw solid base text fading out/in smoothly during very low dissolve amounts
+    if (dissolveAmt < 0.24) {
+      ctx.save();
+      ctx.globalAlpha *= 1 - dissolveAmt / 0.24;
+      if (isStaticActive) {
+        renderStaticNoiseTextLayer(ctx, renderTextBody, boxW, boxH, localTime, effectiveStaticIntensity);
+      } else {
+        renderTextBody(ctx);
+      }
+      ctx.restore();
+    }
+    const tiles = getOrSamplePixelDissolveTiles(
+      text,
+      fontDecl,
+      fontSize,
+      style?.color || '#FFFFFF',
+      maxW,
+      totalH,
+      lineH,
+      lines,
+      style?.alignment || 'center',
+      style?.strokeColor || '#000000',
+      style?.strokeWidth ?? 0
+    );
+    renderPixelDissolveParticles(ctx, tiles, dissolveAmt, maxW, totalH);
+  } else if (isStaticActive) {
+    renderStaticNoiseTextLayer(ctx, renderTextBody, boxW, boxH, localTime, effectiveStaticIntensity);
+  } else {
+    renderTextBody(ctx);
   }
-  ctx.restore();
+
+  // Error Text Animation HUD chrome (brackets, fault badge, interruption bars)
+  if (errorInfo && (hasErrorAnim || hasErrorStyle)) {
+    renderErrorTextOverlay(
+      ctx,
+      boxW,
+      boxH,
+      errorInfo,
+      hasErrorAnim ? animEval.errorTextProgress : 0,
+      1,
+      hasErrorStyle && !hasErrorAnim
+    );
+  }
 
   // Electric Text animated jagged lightning bolts around text bounds
   if (style?.visualEffect === 'electric') {

@@ -48,6 +48,7 @@ import {
   TEXT_TEMPLATES,
   type TextTemplatePreset,
 } from '../engine/textCatalog';
+import { GLITCH_COMBOS, type GlitchComboPreset } from '../engine/glitchTextEngine';
 
 interface TextStudioSheetProps {
   t: TranslationDict;
@@ -118,6 +119,25 @@ function getStylePreviewCss(effectId: TextVisualEffect, color = '#FFFFFF'): Reac
       };
     case 'glitch':
       return { color: '#FFFFFF', textShadow: '-2px 0 #06B6D4, 2px 0 #EC4899' };
+    case 'vhs-static':
+      return {
+        color: '#F8FAFC',
+        textShadow: '-1.5px 0 rgba(34,211,238,0.85), 1.5px 0 rgba(244,114,182,0.8), 0 0 8px rgba(255,255,255,0.45)',
+        fontFamily: 'Courier New, monospace',
+        letterSpacing: '0.08em',
+      };
+    case 'terminal-error':
+      return {
+        color: '#FEE2E2',
+        textShadow: '-1.5px 0 #22D3EE, 1.5px 0 #EF4444, 0 0 10px rgba(239,68,68,0.85)',
+        fontFamily: 'JetBrains Mono, monospace',
+      };
+    case 'cyber-prism':
+      return {
+        color: '#FFFFFF',
+        textShadow: '-2.5px 0 #06B6D4, 2.5px 0 #EC4899, 0 -1.5px 0 #FDE047',
+        letterSpacing: '0.06em',
+      };
     case 'retro':
       return { color: '#FDE047', textShadow: '2px 2px 0 #D97706, 4px 4px 0 #78350F' };
     case 'outline-reveal':
@@ -152,7 +172,7 @@ export const TextStudioSheet: React.FC<TextStudioSheetProps> = ({
     'add' | 'templates' | 'style' | 'anim' | 'captions' | 'fonts'
   >('add');
 
-  const [animSection, setAnimSection] = useState<'in' | 'out' | 'loop'>('in');
+  const [animSection, setAnimSection] = useState<'in' | 'out' | 'loop' | 'combos'>('in');
   const [templateCat, setTemplateCat] = useState<string>('All');
   const [newText, setNewText] = useState('');
   const [captionInput, setCaptionInput] = useState('');
@@ -292,6 +312,67 @@ export const TextStudioSheet: React.FC<TextStudioSheetProps> = ({
     if (animId && onPreviewClip) {
       onPreviewClip(updatedClip);
     }
+  };
+
+  const handleApplyGlitchCombo = (combo: GlitchComboPreset) => {
+    const duration = selectedTextClip?.duration ?? 4.0;
+    const keyframes = combo.keyframesFactory(duration).map((kf) => ({ ...kf, id: uid('kf') }));
+    if (!selectedTextClip) {
+      const baseAnim = createDefaultAnimation();
+      const created = createDefaultClip({
+        trackId: 'track_text',
+        type: 'text',
+        name: combo.name.slice(0, 18),
+        startTime: Number(playhead.toFixed(2)),
+        duration,
+        sourceDuration: Math.max(duration, 12),
+        textContent: newText.trim() || combo.sample,
+        transform: { x: 0, y: 0, scaleX: 1, scaleY: 1, rotation: 0, opacity: 1 },
+        textStyle: { ...createDefaultTextStyle(), fontSize: 42, ...combo.stylePatch },
+        animation: {
+          ...baseAnim,
+          inId: combo.inId,
+          inDuration: combo.inDuration,
+          outId: combo.outId,
+          outDuration: combo.outDuration ?? baseAnim.outDuration,
+          loopId: combo.loopId,
+          loopSpeed: combo.loopSpeed ?? baseAnim.loopSpeed,
+          comboId: combo.comboId,
+        },
+        keyframes,
+        captionsWords: buildWordTimings(newText.trim() || combo.sample, duration),
+      });
+      onAddClips([created]);
+      setNewText('');
+      onShowToast?.(`Added Glitch Combo: ${combo.name}`);
+      onPreviewClip?.(created);
+      return;
+    }
+
+    const nextStyle = { ...style, ...combo.stylePatch };
+    const nextAnim = {
+      ...selectedTextClip.animation,
+      inId: combo.inId,
+      inDuration: combo.inDuration,
+      outId: combo.outId ?? selectedTextClip.animation.outId,
+      outDuration: combo.outDuration ?? selectedTextClip.animation.outDuration,
+      loopId: combo.loopId,
+      loopSpeed: combo.loopSpeed ?? selectedTextClip.animation.loopSpeed,
+      comboId: combo.comboId,
+    };
+    const updatedClip: Clip = {
+      ...selectedTextClip,
+      textStyle: nextStyle,
+      animation: nextAnim,
+      keyframes,
+    };
+    onUpdateClip(selectedTextClip.id, {
+      textStyle: nextStyle,
+      animation: nextAnim,
+      keyframes,
+    });
+    onShowToast?.(`Applied Glitch Combo: ${combo.name}`);
+    onPreviewClip?.(updatedClip);
   };
 
   const handleGenerateCaptions = (mode: 'captions' | 'lyrics') => {
@@ -776,7 +857,7 @@ export const TextStudioSheet: React.FC<TextStudioSheetProps> = ({
                     className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-zinc-300 px-3.5 py-2 font-semibold text-zinc-700 hover:bg-zinc-100 dark:border-zinc-700 dark:text-zinc-200 dark:hover:bg-zinc-800"
                   >
                     <LayoutTemplate className="h-4 w-4 text-cyan-500" />
-                    <span>10 Templates</span>
+                    <span>{TEXT_TEMPLATES.length} Templates</span>
                   </button>
                   <button
                     type="button"
@@ -1174,19 +1255,20 @@ export const TextStudioSheet: React.FC<TextStudioSheetProps> = ({
           <div className="space-y-3">
             {/* Segmented In / Out / Loop + Replay + Duration */}
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-1 rounded-xl border border-zinc-200 bg-zinc-50 p-1 dark:border-zinc-800 dark:bg-[#09090B]">
+              <div className="flex max-w-full items-center gap-1 overflow-x-auto rounded-xl border border-zinc-200 bg-zinc-50 p-1 no-scrollbar dark:border-zinc-800 dark:bg-[#09090B]">
                 {(
                   [
                     { id: 'in', label: 'In Animations' },
                     { id: 'out', label: 'Out Animations' },
                     { id: 'loop', label: 'Loop Motion' },
+                    { id: 'combos', label: 'Glitch Combos' },
                   ] as const
                 ).map((s) => (
                   <button
                     key={s.id}
                     type="button"
                     onClick={() => setAnimSection(s.id)}
-                    className={`rounded-lg px-2.5 py-1 text-[11px] font-semibold transition-colors ${
+                    className={`rounded-lg px-2.5 py-1 text-[11px] font-semibold transition-colors whitespace-nowrap ${
                       animSection === s.id
                         ? 'bg-cyan-600 text-white dark:bg-cyan-500 dark:text-zinc-950'
                         : 'text-zinc-600 dark:text-zinc-400'
@@ -1199,7 +1281,7 @@ export const TextStudioSheet: React.FC<TextStudioSheetProps> = ({
 
               {selectedTextClip && (
                 <div className="flex items-center gap-2">
-                  {animSection !== 'loop' && (
+                  {animSection !== 'loop' && animSection !== 'combos' && (
                     <label className="flex items-center gap-2 tabular-nums">
                       <span className="text-[11px] font-semibold">
                         Dur (
@@ -1246,53 +1328,99 @@ export const TextStudioSheet: React.FC<TextStudioSheetProps> = ({
               )}
             </div>
 
-            <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-4">
-              <button
-                type="button"
-                onClick={() => handleApplyAnimationOption(undefined, animSection)}
-                className={`flex min-h-[46px] flex-col items-start justify-center rounded-xl border px-3 py-1.5 text-left ${
-                  selectedTextClip &&
-                  ((animSection === 'in' && !selectedTextClip.animation.inId) ||
-                    (animSection === 'out' && !selectedTextClip.animation.outId) ||
-                    (animSection === 'loop' && !selectedTextClip.animation.loopId))
-                    ? 'border-cyan-500 bg-cyan-500/15 text-cyan-700 dark:text-cyan-300'
-                    : 'border-zinc-200 dark:border-zinc-800'
-                }`}
-              >
-                <span className="font-bold">None</span>
-                <span className="text-[10px] text-zinc-500">Clear {animSection} animation</span>
-              </button>
+            {animSection === 'combos' ? (
+              <div className="space-y-2.5">
+                <p className="text-[11px] text-zinc-600 dark:text-zinc-400">
+                  One-tap creative glitch stacks combining effects, styles, In/Out/Loop motion, and keyframes together.
+                </p>
+                <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
+                  {GLITCH_COMBOS.map((combo) => (
+                    <div
+                      key={combo.id}
+                      className="flex flex-col justify-between rounded-xl border border-zinc-200 bg-zinc-50 p-2.5 dark:border-zinc-800 dark:bg-[#09090B]"
+                    >
+                      <div>
+                        <div className="mb-2 flex h-11 items-center justify-center overflow-hidden rounded-lg bg-zinc-950 px-2">
+                          <span
+                            style={getStylePreviewCss(combo.stylePatch.visualEffect || 'glitch')}
+                            className="truncate text-xs font-black"
+                          >
+                            {combo.sample}
+                          </span>
+                        </div>
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-xs font-bold text-zinc-950 dark:text-zinc-100">
+                            {combo.name}
+                          </span>
+                          <span className="text-[10px] font-semibold text-cyan-600 dark:text-cyan-400">
+                            {combo.tag}
+                          </span>
+                        </div>
+                        <p className="mt-0.5 text-[11px] text-zinc-600 dark:text-zinc-400">
+                          {combo.description}
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => handleApplyGlitchCombo(combo)}
+                        className="mt-2 inline-flex min-h-[34px] w-full items-center justify-center gap-1.5 rounded-lg bg-cyan-600 px-3 py-1.5 text-[11px] font-bold text-white hover:bg-cyan-500 dark:bg-cyan-500 dark:text-zinc-950"
+                      >
+                        <Sparkles className="h-3.5 w-3.5" />
+                        <span>{selectedTextClip ? 'Apply Glitch Combo' : '+ Add Glitch Combo'}</span>
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            ) : (
+              <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-4">
+                <button
+                  type="button"
+                  onClick={() => handleApplyAnimationOption(undefined, animSection)}
+                  className={`flex min-h-[46px] flex-col items-start justify-center rounded-xl border px-3 py-1.5 text-left ${
+                    selectedTextClip &&
+                    ((animSection === 'in' && !selectedTextClip.animation.inId) ||
+                      (animSection === 'out' && !selectedTextClip.animation.outId) ||
+                      (animSection === 'loop' && !selectedTextClip.animation.loopId))
+                      ? 'border-cyan-500 bg-cyan-500/15 text-cyan-700 dark:text-cyan-300'
+                      : 'border-zinc-200 dark:border-zinc-800'
+                  }`}
+                >
+                  <span className="font-bold">None</span>
+                  <span className="text-[10px] text-zinc-500">Clear {animSection} animation</span>
+                </button>
 
-              {(animSection === 'in'
-                ? TEXT_IN_ANIMATIONS
-                : animSection === 'out'
-                  ? TEXT_OUT_ANIMATIONS
-                  : TEXT_LOOP_ANIMATIONS
-              ).map((opt) => {
-                const currentId =
-                  animSection === 'in'
-                    ? selectedTextClip?.animation.inId
-                    : animSection === 'out'
-                      ? selectedTextClip?.animation.outId
-                      : selectedTextClip?.animation.loopId;
-                const isActive = currentId === opt.id;
-                return (
-                  <button
-                    key={opt.id}
-                    type="button"
-                    onClick={() => handleApplyAnimationOption(opt.id, animSection)}
-                    className={`flex min-h-[46px] flex-col items-start justify-center rounded-xl border px-3 py-1.5 text-left transition-colors ${
-                      isActive
-                        ? 'border-cyan-500 bg-cyan-500/15 text-cyan-700 dark:text-cyan-300'
-                        : 'border-zinc-200 bg-zinc-50 hover:border-cyan-400 dark:border-zinc-800 dark:bg-[#09090B]'
-                    }`}
-                  >
-                    <span className="font-bold">{opt.name}</span>
-                    <span className="line-clamp-1 text-[10px] text-zinc-500">{opt.subtitle}</span>
-                  </button>
-                );
-              })}
-            </div>
+                {(animSection === 'in'
+                  ? TEXT_IN_ANIMATIONS
+                  : animSection === 'out'
+                    ? TEXT_OUT_ANIMATIONS
+                    : TEXT_LOOP_ANIMATIONS
+                ).map((opt) => {
+                  const currentId =
+                    animSection === 'in'
+                      ? selectedTextClip?.animation.inId
+                      : animSection === 'out'
+                        ? selectedTextClip?.animation.outId
+                        : selectedTextClip?.animation.loopId;
+                  const isActive = currentId === opt.id;
+                  return (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() => handleApplyAnimationOption(opt.id, animSection)}
+                      className={`flex min-h-[46px] flex-col items-start justify-center rounded-xl border px-3 py-1.5 text-left transition-colors ${
+                        isActive
+                          ? 'border-cyan-500 bg-cyan-500/15 text-cyan-700 dark:text-cyan-300'
+                          : 'border-zinc-200 bg-zinc-50 hover:border-cyan-400 dark:border-zinc-800 dark:bg-[#09090B]'
+                      }`}
+                    >
+                      <span className="font-bold">{opt.name}</span>
+                      <span className="line-clamp-1 text-[10px] text-zinc-500">{opt.subtitle}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
           </div>
         )}
 

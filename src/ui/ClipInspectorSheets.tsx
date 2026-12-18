@@ -3,6 +3,7 @@ import { Activity, Grid, RotateCcw, Sparkles, Upload, X } from 'lucide-react';
 import type { BlendMode, Clip, ClipFitMode, MediaAsset, Project, SpeedCurvePreset, VoiceChangerPreset } from '../models/types';
 import { ASPECT_RATIO_PRESETS, FILTER_PRESETS } from '../engine/canvasCompositor';
 import { createDefaultAdjustments, createDefaultClip, detectBeatMarkers } from '../engine/timelineEngine';
+import { GlitchLabSheet } from './GlitchLabSheet';
 
 export type ActivePanelKind =
   | null
@@ -32,6 +33,7 @@ interface ClipInspectorSheetsProps {
   onUpdateProject: (patch: Partial<Project>) => void;
   onAddClips: (clips: Clip[]) => void;
   onTriggerMediaImport: (targetType: 'video' | 'overlay' | 'audio') => void;
+  onNotify?: (message: string) => void;
 }
 
 const SPEED_CURVES: Array<{ id: SpeedCurvePreset; label: string; points: Array<{ t: number; speed: number }> }> = [
@@ -55,8 +57,24 @@ export const ClipInspectorSheets: React.FC<ClipInspectorSheetsProps> = ({
   onUpdateProject,
   onAddClips,
   onTriggerMediaImport,
+  onNotify,
 }) => {
   if (!panel) return null;
+
+  if (panel === 'effects') {
+    return (
+      <GlitchLabSheet
+        project={project}
+        selectedClip={selectedClip}
+        playhead={playhead}
+        onClose={onClose}
+        onUpdateClip={onUpdateClip}
+        onUpdateProject={onUpdateProject}
+        onAddClips={onAddClips}
+        onNotify={onNotify}
+      />
+    );
+  }
 
   return (
     <div className="flex max-h-[40dvh] flex-col border-t border-zinc-200 bg-white dark:border-zinc-800 dark:bg-[#141418]">
@@ -501,36 +519,6 @@ export const ClipInspectorSheets: React.FC<ClipInspectorSheetsProps> = ({
                 className="min-h-[42px] rounded-xl border border-zinc-200 px-3 py-2 font-semibold hover:border-amber-500 dark:border-zinc-800"
               >
                 {st.label}
-              </button>
-            ))}
-          </div>
-        )}
-
-        {panel === 'effects' && (
-          <div className="grid grid-cols-3 gap-2">
-            {[
-              { kind: 'rgb-glitch', label: 'RGB Glitch' },
-              { kind: 'vhs-scanlines', label: 'VHS Scanlines' },
-              { kind: 'light-leak', label: 'Warm Light Leak' },
-            ].map((ef) => (
-              <button
-                key={ef.kind}
-                type="button"
-                onClick={() =>
-                  onAddClips([
-                    createDefaultClip({
-                      trackId: 'track_effect',
-                      type: 'effect',
-                      name: ef.label,
-                      startTime: Number(playhead.toFixed(2)),
-                      duration: 3.0,
-                      effectKind: ef.kind,
-                    }),
-                  ])
-                }
-                className="min-h-[42px] rounded-xl border border-zinc-200 px-3 py-2 font-semibold hover:border-fuchsia-500 dark:border-zinc-800"
-              >
-                {ef.label}
               </button>
             ))}
           </div>

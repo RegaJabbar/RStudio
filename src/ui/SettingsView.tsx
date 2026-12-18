@@ -15,7 +15,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ settings, t, onUpdat
   const setLanguage = (language: AppLanguage) => onUpdateSettings({ language });
 
   return (
-    <div className="mx-auto w-full max-w-3xl px-4 pb-28 pt-5 sm:px-6">
+    <div className="mx-auto w-full max-w-3xl px-4 pb-28 pt-[calc(1.25rem+env(safe-area-inset-top,0px))] sm:px-6">
       <div className="mb-6">
         <h1 className="text-2xl font-bold tracking-tight text-zinc-950 dark:text-zinc-50 sm:text-3xl">
           {t.settings.title}
@@ -131,9 +131,9 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ settings, t, onUpdat
             </div>
             <div className="flex flex-col items-center pt-3 text-center">
               <img
-                src="/assets/aistudio/rstudio_icon_ffa1204c.jpeg"
+                src="/assets/aistudio/rstudio_icon.png"
                 alt="RStudio"
-                className="mb-2.5 h-12 w-12 rounded-xl object-cover shadow-sm"
+                className="mb-2.5 h-12 w-12 object-contain drop-shadow-sm"
               />
               <p className="text-sm font-semibold text-zinc-950 dark:text-zinc-50">
                 {t.settings.createdBy}

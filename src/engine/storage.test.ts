@@ -44,28 +44,32 @@ function withMockLocalStorage(fn: (mem: Map<string, string>) => Promise<void> | 
 }
 
 test(
-  'deleted projects stay deleted with tombstones and never resurrect on reopen',
+  'fresh install starts with zero projects and deleted user projects never resurrect',
   withMockLocalStorage(async (mem) => {
-    // First launch seeds sample projects
+    // First launch starts completely empty (no sample projects)
     const initial = loadProjects();
-    assert.ok(initial.length >= 2);
-    const firstId = initial[0].id;
-    const remaining = initial.slice(1);
+    assert.deepEqual(initial, []);
+
+    // User creates two projects and saves them
+    const projA = createBlankProject('User Project A');
+    const projB = createBlankProject('User Project B');
+    const userProjects = [projA, projB];
+    saveProjects(userProjects);
+    assert.equal(loadProjects().length, 2);
 
     // Delete first project cleanly
-    await deleteProjectAndCleanupStorage(firstId, remaining);
-    assert.ok(loadDeletedProjectIds().includes(firstId));
-    assert.equal(loadProjects().some((p) => p.id === firstId), false);
+    await deleteProjectAndCleanupStorage(projA.id, [projB]);
+    assert.ok(loadDeletedProjectIds().includes(projA.id));
+    assert.equal(loadProjects().some((p) => p.id === projA.id), false);
 
     // Simulate stale localStorage snapshot containing the deleted project
-    mem.set('cutcraft_projects_v1', JSON.stringify(initial));
+    mem.set('cutcraft_projects_v1', JSON.stringify(userProjects));
     const reopened = loadProjects();
-    assert.equal(reopened.some((p) => p.id === firstId), false);
+    assert.equal(reopened.some((p) => p.id === projA.id), false);
+    assert.equal(reopened.some((p) => p.id === projB.id), true);
 
-    // Delete remaining projects and verify zero re-seed even if projects key is cleared
-    for (const p of remaining) {
-      await deleteProjectAndCleanupStorage(p.id, []);
-    }
+    // Delete remaining project and verify zero resurrection even if projects key is cleared
+    await deleteProjectAndCleanupStorage(projB.id, []);
     assert.equal(loadProjects().length, 0);
     mem.delete('cutcraft_projects_v1');
     assert.equal(loadProjects().length, 0);

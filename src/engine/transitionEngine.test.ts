@@ -54,6 +54,11 @@ const EXPECTED_PRESETS: TransitionPresetId[] = [
   'digital_band_glitch',
   'crt_static_noise',
   'pixelate_mosaic',
+  'glitch_transition',
+  'glitch_flash_transition',
+  'block_dissolve_transition',
+  'shake_glitch_transition',
+  'datamosh_transition',
   // Mask & Wipe
   'linear_wipe',
   'clock_radial_wipe',
@@ -65,9 +70,9 @@ const EXPECTED_PRESETS: TransitionPresetId[] = [
   'optical_flow_morph',
 ];
 
-test('All 38 transition presets are registered in TRANSITION_PRESETS and TRANSITION_MODULES', () => {
-  assert.equal(EXPECTED_PRESETS.length, 38);
-  assert.equal(TRANSITION_PRESETS.length, 38);
+test('All 43 transition presets are registered in TRANSITION_PRESETS and TRANSITION_MODULES', () => {
+  assert.equal(EXPECTED_PRESETS.length, 43);
+  assert.equal(TRANSITION_PRESETS.length, 43);
 
   const metaIds = new Set(TRANSITION_PRESETS.map((p) => p.id));
   for (const id of EXPECTED_PRESETS) {

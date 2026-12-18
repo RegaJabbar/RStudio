@@ -22,7 +22,20 @@ import {
 } from './timelineEngine';
 import { ANIMATION_LIBRARY, ANIMATION_RECIPES, evaluateClipAnimationTransform } from './animationLibrary';
 import { ASPECT_RATIO_PRESETS, getCanvasDimensions } from './canvasCompositor';
-import { TEXT_IN_ANIMATIONS, TEXT_STYLE_CARDS, TEXT_TEMPLATES } from './textCatalog';
+import {
+  TEXT_IN_ANIMATIONS,
+  TEXT_LOOP_ANIMATIONS,
+  TEXT_OUT_ANIMATIONS,
+  TEXT_STYLE_CARDS,
+  TEXT_TEMPLATES,
+} from './textCatalog';
+import {
+  GLITCH_COMBOS,
+  corruptTextDeterministic,
+  hash2D,
+  hashInt,
+  mulberry32,
+} from './glitchTextEngine';
 
 test('splitClipAtTime splits clip cleanly into two segments preserving total duration', () => {
   const proj = createBlankProject('Test Edit');
@@ -319,5 +332,162 @@ test('textCatalog includes all 10 templates, 4 new styles, and 12 text animation
   }
 });
 
+test('glitchTextEngine PRNG hashes and corruptTextDeterministic are deterministic and RTL-safe', () => {
+  // Determinism & bounds
+  assert.equal(hashInt(42), hashInt(42));
+  assert.notEqual(hashInt(42), hashInt(43));
+  assert.ok(hashInt(999) >= 0 && hashInt(999) < 1);
 
+  assert.equal(hash2D(10, 20, 7), hash2D(10, 20, 7));
+  assert.ok(hash2D(10, 20, 7) >= 0 && hash2D(10, 20, 7) < 1);
 
+  const r1 = mulberry32(12345);
+  const r2 = mulberry32(12345);
+  for (let i = 0; i < 10; i++) {
+    const v1 = r1();
+    const v2 = r2();
+    assert.equal(v1, v2);
+    assert.ok(v1 >= 0 && v1 < 1);
+  }
+
+  // LTR corruption at 0.3 vs clean lock at >= 0.94
+  const ltrInput = 'HELLO WORLD\nLINE 2';
+  const ltrMidA = corruptTextDeterministic(ltrInput, 0.3, 0.42, 1337);
+  const ltrMidB = corruptTextDeterministic(ltrInput, 0.3, 0.42, 1337);
+  assert.equal(ltrMidA.displayText, ltrMidB.displayText);
+  assert.notEqual(ltrMidA.displayText, ltrInput);
+  assert.ok(ltrMidA.displayText.includes('\n'));
+  assert.ok(ltrMidA.displayText.includes(' '));
+  assert.ok(ltrMidA.corruptedMask.some(Boolean));
+
+  const ltrDone = corruptTextDeterministic(ltrInput, 0.96, 1.5, 1337);
+  assert.equal(ltrDone.displayText, ltrInput);
+  assert.equal(ltrDone.statusTag, 'OK');
+  assert.equal(ltrDone.cursorVisible, false);
+
+  // Arabic/Kurdish RTL safety: preserves spaces and locks cleanly
+  const rtlInput = 'سڵاو جیهان مرحبا';
+  const rtlMid = corruptTextDeterministic(rtlInput, 0.25, 0.3, 777);
+  assert.equal(rtlMid.displayText.split(' ').length, 3);
+  const rtlDone = corruptTextDeterministic(rtlInput, 0.95, 1.2, 777);
+  assert.equal(rtlDone.displayText, rtlInput);
+});
+
+test('Static Noise, Error Text, Pixel Dissolve, and Glitch Combos evaluate cleanly across library & UI catalog', () => {
+  const newAnimCases: Array<{
+    slot: 'inId' | 'outId' | 'loopId' | 'comboId';
+    id: string;
+    sampleTime: number;
+    check: (res: ReturnType<typeof evaluateClipAnimationTransform>) => void;
+  }> = [
+    {
+      slot: 'inId',
+      id: 'in-static-noise',
+      sampleTime: 0.25,
+      check: (r) => assert.ok(r.staticNoiseIntensity > 0.2, `expected staticNoiseIntensity > 0.2, got ${r.staticNoiseIntensity}`),
+    },
+    {
+      slot: 'inId',
+      id: 'in-error-text',
+      sampleTime: 0.28,
+      check: (r) => assert.ok(r.errorTextProgress >= 0 && r.errorTextProgress < 0.94, `expected active errorTextProgress, got ${r.errorTextProgress}`),
+    },
+    {
+      slot: 'inId',
+      id: 'in-pixel-dissolve',
+      sampleTime: 0.25,
+      check: (r) => assert.ok(r.pixelDissolveAmount > 0.15, `expected pixelDissolveAmount > 0.15, got ${r.pixelDissolveAmount}`),
+    },
+    {
+      slot: 'outId',
+      id: 'out-static-noise',
+      sampleTime: 3.75,
+      check: (r) => assert.ok(r.staticNoiseIntensity > 0.2, `expected out staticNoiseIntensity > 0.2, got ${r.staticNoiseIntensity}`),
+    },
+    {
+      slot: 'outId',
+      id: 'out-pixel-dissolve',
+      sampleTime: 3.75,
+      check: (r) => assert.ok(r.pixelDissolveAmount > 0.15, `expected out pixelDissolveAmount > 0.15, got ${r.pixelDissolveAmount}`),
+    },
+    {
+      slot: 'loopId',
+      id: 'loop-vhs-tracking',
+      sampleTime: 1.5,
+      check: (r) => assert.ok(r.staticNoiseIntensity > 0.15, `expected loop staticNoiseIntensity > 0.15, got ${r.staticNoiseIntensity}`),
+    },
+    {
+      slot: 'loopId',
+      id: 'loop-pixel-dissolve',
+      sampleTime: 1.25,
+      check: (r) => assert.ok(r.pixelDissolveAmount >= 0 && Number.isFinite(r.pixelDissolveAmount)),
+    },
+    {
+      slot: 'comboId',
+      id: 'combo-signal-overload',
+      sampleTime: 0.4,
+      check: (r) => assert.ok(r.staticNoiseIntensity > 0.1 || r.rgbSplitAmount > 0.1, 'expected overload glitch energy'),
+    },
+    {
+      slot: 'comboId',
+      id: 'combo-rgb-surge',
+      sampleTime: 0.4,
+      check: (r) => assert.ok(r.rgbSplitAmount > 0.05, `expected rgbSplitAmount > 0.05, got ${r.rgbSplitAmount}`),
+    },
+  ];
+
+  for (const tc of newAnimCases) {
+    assert.ok(ANIMATION_LIBRARY.some((p) => p.id === tc.id), `Missing preset in ANIMATION_LIBRARY: ${tc.id}`);
+    const clip = createDefaultClip({
+      trackId: 'track_text',
+      type: 'text',
+      name: tc.id,
+      duration: 4,
+      animation: {
+        inDuration: 0.9,
+        outDuration: 0.7,
+        comboDuration: 1.2,
+        loopSpeed: 1.2,
+        cameraIntensity: 0.5,
+        aiMotionIntensity: 0.5,
+        [tc.slot]: tc.id,
+      },
+    });
+    const res = evaluateClipAnimationTransform(clip, tc.sampleTime);
+    assert.ok(Number.isFinite(res.opacity) && Number.isFinite(res.scaleX));
+    tc.check(res);
+  }
+
+  // Catalog presence
+  assert.ok(TEXT_IN_ANIMATIONS.some((a) => a.id === 'in-static-noise'));
+  assert.ok(TEXT_IN_ANIMATIONS.some((a) => a.id === 'in-error-text'));
+  assert.ok(TEXT_IN_ANIMATIONS.some((a) => a.id === 'in-pixel-dissolve'));
+  assert.ok(TEXT_OUT_ANIMATIONS.some((a) => a.id === 'out-static-noise'));
+  assert.ok(TEXT_OUT_ANIMATIONS.some((a) => a.id === 'out-pixel-dissolve'));
+  assert.ok(TEXT_LOOP_ANIMATIONS.some((a) => a.id === 'loop-vhs-tracking'));
+  assert.ok(TEXT_LOOP_ANIMATIONS.some((a) => a.id === 'loop-pixel-dissolve'));
+
+  for (const styleName of ['VHS Static', 'System Error', 'Cyber Prism']) {
+    assert.ok(TEXT_STYLE_CARDS.some((s) => s.name === styleName), `Missing style card: ${styleName}`);
+  }
+  for (const tplName of ['Signal Hijack', 'System Error 404', 'Pixel Vaporize']) {
+    assert.ok(TEXT_TEMPLATES.some((t) => t.name === tplName), `Missing template: ${tplName}`);
+  }
+
+  // Glitch Combos & Recipes
+  assert.equal(GLITCH_COMBOS.length, 5);
+  for (const combo of GLITCH_COMBOS) {
+    const kfs = combo.keyframesFactory(3.5);
+    assert.ok(kfs.length >= 2, `Combo ${combo.id} should produce keyframes`);
+    assert.ok(ANIMATION_LIBRARY.some((p) => p.id === combo.inId), `Invalid inId on ${combo.id}: ${combo.inId}`);
+    if (combo.outId) {
+      assert.ok(ANIMATION_LIBRARY.some((p) => p.id === combo.outId), `Invalid outId on ${combo.id}: ${combo.outId}`);
+    }
+    if (combo.loopId) {
+      assert.ok(ANIMATION_LIBRARY.some((p) => p.id === combo.loopId), `Invalid loopId on ${combo.id}: ${combo.loopId}`);
+    }
+  }
+  for (const rId of ['recipe-signal-hijack', 'recipe-system-crash', 'recipe-cyber-overload']) {
+    assert.ok(ANIMATION_RECIPES.some((r) => r.id === rId), `Missing recipe: ${rId}`);
+  }
+});

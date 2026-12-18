@@ -236,8 +236,12 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
 
       const localTime = playhead - clip.startTime;
       const targetTime = Math.max(0, clip.inPoint + localTime * clip.speed.rate);
-      if (Math.abs(audio.currentTime - targetTime) > 0.25) {
-        audio.currentTime = targetTime;
+      if (audio.readyState >= 1 && Math.abs(audio.currentTime - targetTime) > 0.25) {
+        try {
+          audio.currentTime = targetTime;
+        } catch {
+          // ignore seek errors before stream is ready
+        }
       }
 
       let vol = clip.volume;
@@ -448,7 +452,7 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
       {toastMsg && (
         <div
           role="status"
-          className="pointer-events-none fixed left-1/2 top-14 z-50 -translate-x-1/2 rounded-xl border border-cyan-500/40 bg-zinc-950/90 px-3.5 py-1.5 text-xs font-semibold text-cyan-200 shadow-lg backdrop-blur-md"
+          className="pointer-events-none fixed bottom-20 left-1/2 z-50 -translate-x-1/2 rounded-xl border border-cyan-500/40 bg-zinc-950/90 px-3.5 py-1.5 text-xs font-semibold text-cyan-200 shadow-lg backdrop-blur-md"
         >
           {toastMsg}
         </div>
@@ -819,6 +823,7 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
           onUpdateProject={(patch) => commitProject({ ...projectRef.current, ...patch })}
           onAddClips={handleAddClips}
           onTriggerMediaImport={handleTriggerImport}
+          onNotify={showToast}
         />
       )}
 
@@ -1015,8 +1020,8 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
                   createDefaultClip({
                     trackId: 'track_video',
                     type: 'video',
-                    name: 'Studio Sample Clip',
-                    startTime: totalDuration,
+                    name: 'Canvas Clip',
+                    startTime: projectRef.current.clips.length === 0 ? 0 : totalDuration,
                     duration: 4.0,
                     syntheticKind: 'neon-city',
                   }),

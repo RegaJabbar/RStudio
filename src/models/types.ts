@@ -90,6 +90,9 @@ export type TextVisualEffect =
   | 'led'
   | 'metallic-3d'
   | 'glitch'
+  | 'vhs-static'
+  | 'terminal-error'
+  | 'cyber-prism'
   | 'retro'
   | 'outline-reveal';
 
@@ -175,11 +178,16 @@ export type TransitionPresetId =
   | 'radial_spin_blur'
   | 'chromatic_lens_blur'
   | 'concentric_ripple'
-  // 5. Glitch
+  // 5. Glitch (All 6 requested + legacy presets)
   | 'rgb_split'
   | 'digital_band_glitch'
   | 'crt_static_noise'
   | 'pixelate_mosaic'
+  | 'glitch_transition'
+  | 'glitch_flash_transition'
+  | 'block_dissolve_transition'
+  | 'shake_glitch_transition'
+  | 'datamosh_transition'
   // 6. Mask & Wipe
   | 'linear_wipe'
   | 'clock_radial_wipe'
@@ -237,6 +245,7 @@ export interface Clip {
   textStyle?: TextStyleConfig;
   stickerKind?: string;
   effectKind?: string;
+  effectIntensity?: number; // 0 to 1
   beatMarkers?: number[];
   captionsWords?: WordTiming[];
   ttsMeta?: {

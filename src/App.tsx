@@ -297,21 +297,6 @@ export default function App() {
 
   return (
     <div className="min-h-dvh bg-zinc-50 text-zinc-950 dark:bg-[#09090B] dark:text-zinc-100">
-      <header className="sticky top-0 z-30 border-b border-zinc-200 bg-white/90 px-4 pb-3 pt-[calc(0.75rem+env(safe-area-inset-top,0px))] backdrop-blur-md dark:border-zinc-800 dark:bg-[#141418]/90 sm:px-6">
-        <div className="mx-auto flex max-w-5xl items-center justify-between gap-4">
-          <div className="flex items-center gap-2.5">
-            <img
-              src="/assets/aistudio/rstudio_icon_ffa1204c.jpeg"
-              alt="RStudio icon"
-              className="h-8 w-8 rounded-lg object-cover shadow-sm"
-            />
-            <span className="text-base font-bold tracking-tight whitespace-nowrap">
-              {t.appName}
-            </span>
-          </div>
-        </div>
-      </header>
-
       <main>
         {hubTab === 'projects' ? (
           <ProjectsHub

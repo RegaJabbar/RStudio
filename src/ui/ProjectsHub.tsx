@@ -77,14 +77,13 @@ export const ProjectsHub: React.FC<ProjectsHubProps> = ({
   };
 
   return (
-    <div className="mx-auto w-full max-w-5xl px-4 pb-28 pt-5 sm:px-6">
+    <div className="mx-auto w-full max-w-5xl px-4 pb-28 pt-[calc(1.25rem+env(safe-area-inset-top,0px))] sm:px-6">
       {/* Header Row */}
       <div className="mb-6 flex flex-wrap items-center justify-between gap-4">
         <div>
           <h1 className="text-2xl font-bold tracking-tight text-zinc-950 dark:text-zinc-50 sm:text-3xl">
             {t.projects.title}
           </h1>
-          <p className="mt-1 text-sm text-zinc-600 dark:text-zinc-400">{t.projects.subtitle}</p>
         </div>
         <button
           type="button"

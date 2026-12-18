@@ -194,6 +194,21 @@ export const ExportModal: React.FC<ExportModalProps> = ({
     });
     await Promise.all(loadPromises);
 
+    const cleanupMediaElements = () => {
+      mediaElements.forEach((el) => {
+        if (el instanceof HTMLVideoElement) {
+          try {
+            el.pause();
+            el.removeAttribute('src');
+            el.load();
+          } catch {
+            // ignore
+          }
+        }
+      });
+      mediaElements.clear();
+    };
+
     const supportsRecorder =
       typeof MediaRecorder !== 'undefined' && typeof canvas.captureStream === 'function';
 
@@ -277,11 +292,19 @@ export const ExportModal: React.FC<ExportModalProps> = ({
               const vid = mediaElements.get(clip.id) ?? mediaElements.get(clip.mediaId);
               if (vid instanceof HTMLVideoElement && tPos >= clip.startTime && tPos <= clip.startTime + clip.duration) {
                 const targetT = getMappedSourceTime(clip, tPos - clip.startTime);
-                if (Math.abs(vid.currentTime - targetT) > 0.06) {
+                if (vid.readyState >= 1 && Math.abs(vid.currentTime - targetT) > 0.06) {
                   await new Promise<void>((res) => {
-                    vid.onseeked = () => res();
-                    vid.currentTime = targetT;
-                    setTimeout(res, 110);
+                    const timer = setTimeout(res, 110);
+                    vid.onseeked = () => {
+                      clearTimeout(timer);
+                      res();
+                    };
+                    try {
+                      vid.currentTime = targetT;
+                    } catch {
+                      clearTimeout(timer);
+                      res();
+                    }
                   });
                 }
               }
@@ -305,6 +328,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
         if (audioCtxMix) {
           await audioCtxMix.close().catch(() => {});
         }
+        cleanupMediaElements();
         setProgress(100);
         setExportedBlob(finalBlob);
         setIsExporting(false);
@@ -330,6 +354,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
     const fallbackBlob = await new Promise<Blob>((resolve) =>
       canvas.toBlob((b) => resolve(b || new Blob()), 'image/webp', 0.9)
     );
+    cleanupMediaElements();
     setProgress(100);
     setExportedBlob(fallbackBlob);
     setIsExporting(false);

@@ -386,6 +386,56 @@ export const TRANSITION_PRESETS: TransitionPresetMeta[] = [
     defaultBezier: [0.42, 0.0, 0.58, 1.0],
     description: '8-bit pixel block quantization peaking at cut midpoint.',
   },
+  {
+    id: 'glitch_transition',
+    name: 'Glitch Transition',
+    category: 'glitch',
+    categoryLabel: 'Glitch',
+    defaultDuration: 0.35,
+    defaultIntensity: 0.9,
+    defaultBezier: [0.25, 0.1, 0.25, 1.0],
+    description: 'Rapid slice tear, RGB fringe, and signal snap between shots.',
+  },
+  {
+    id: 'glitch_flash_transition',
+    name: 'Glitch Flash Transition',
+    category: 'glitch',
+    categoryLabel: 'Glitch',
+    defaultDuration: 0.35,
+    defaultIntensity: 0.92,
+    defaultBezier: [0.25, 0.1, 0.25, 1.0],
+    description: 'White flash exposure peak masking a hard RGB-split cut.',
+  },
+  {
+    id: 'block_dissolve_transition',
+    name: 'Block Dissolve Transition',
+    category: 'glitch',
+    categoryLabel: 'Glitch',
+    defaultDuration: 0.45,
+    defaultIntensity: 0.88,
+    defaultBezier: [0.42, 0.0, 0.58, 1.0],
+    description: 'Deterministic rectangular macroblocks reveal incoming footage cleanly.',
+  },
+  {
+    id: 'shake_glitch_transition',
+    name: 'Shake Glitch Transition',
+    category: 'glitch',
+    categoryLabel: 'Glitch',
+    defaultDuration: 0.35,
+    defaultIntensity: 0.92,
+    defaultBezier: [0.83, 0.0, 0.17, 1.0],
+    description: 'Impact camera shake paired with RGB shift and mirrored edges.',
+  },
+  {
+    id: 'datamosh_transition',
+    name: 'Datamosh Transition',
+    category: 'glitch',
+    categoryLabel: 'Glitch',
+    defaultDuration: 0.55,
+    defaultIntensity: 0.9,
+    defaultBezier: [0.42, 0.0, 0.58, 1.0],
+    description: 'Luma-driven directional smear dragging outgoing pixels across the cut.',
+  },
 
   // 6. Mask & Wipe (5)
   {
@@ -1614,6 +1664,140 @@ export const TRANSITION_MODULES: Record<TransitionPresetId, TransitionModuleFn> 
       out[0] = pxA[0] * (1 - p) + pxB[0] * p;
       out[1] = pxA[1] * (1 - p) + pxB[1] * p;
       out[2] = pxA[2] * (1 - p) + pxB[2] * p;
+      out[3] = 255;
+    });
+  },
+
+  glitch_transition(ctx, { textureA, textureB, progress, resolution, intensity }) {
+    const p = clamp01(progress);
+    const { width: w, height: h } = resolution;
+    const peak = Math.sin(p * Math.PI) * intensity;
+    const step = Math.floor(p * 12);
+    runMirroredUvPixelShader(ctx, textureA, textureB, w, h, (u, v, sA, sB, out) => {
+      const band = Math.floor(v * 20);
+      const h1 = Math.sin(band * 91.7 + step * 47.3);
+      const h2 = Math.cos(band * 157.1 + step * 19.9);
+      const shiftX = Math.abs(h1) > 0.35 ? h1 * 0.16 * peak : 0;
+      const useB = p > 0.5 + h2 * 0.24;
+      const s = useB ? sB : sA;
+      const r = s(u + shiftX + 0.025 * peak, v)[0];
+      const g = s(u + shiftX, v)[1];
+      const b = s(u + shiftX - 0.025 * peak, v)[2];
+      const bright = Math.abs(h1) > 0.84 ? 32 * peak : 0;
+      out[0] = Math.min(255, r + bright);
+      out[1] = Math.min(255, g + bright * 0.7);
+      out[2] = Math.min(255, b + bright);
+      out[3] = 255;
+    });
+  },
+
+  glitch_flash_transition(ctx, { textureA, textureB, progress, resolution, intensity }) {
+    const p = clamp01(progress);
+    const { width: w, height: h } = resolution;
+    const peak = Math.sin(p * Math.PI) * intensity;
+    const shift = peak * 0.055;
+    runMirroredUvPixelShader(ctx, textureA, textureB, w, h, (u, v, sA, sB, out) => {
+      const s = p < 0.5 ? sA : sB;
+      const band = Math.floor(v * 14);
+      const tear = Math.abs(Math.sin(band * 113.2 + Math.floor(p * 10) * 19.1)) > 0.65 ? shift * 1.6 : 0;
+      out[0] = s(u + shift + tear, v)[0];
+      out[1] = s(u + tear, v)[1];
+      out[2] = s(u - shift + tear, v)[2];
+      out[3] = 255;
+    });
+    const flash = Math.pow(Math.sin(p * Math.PI), 2.4) * intensity;
+    if (flash > 0.02) {
+      ctx.save();
+      ctx.fillStyle = `rgba(255, 255, 255, ${Math.min(0.95, flash).toFixed(3)})`;
+      ctx.fillRect(0, 0, w, h);
+      ctx.restore();
+    }
+  },
+
+  block_dissolve_transition(ctx, { textureA, textureB, progress, resolution, intensity }) {
+    const p = clamp01(progress);
+    const { width: w, height: h } = resolution;
+    ctx.save();
+    ctx.drawImage(textureA, 0, 0, w, h);
+    const cols = 10;
+    const rows = 14;
+    const cw = w / cols;
+    const ch = h / rows;
+    for (let r = 0; r < rows; r++) {
+      for (let c = 0; c < cols; c++) {
+        const seed = Math.abs(Math.sin(r * 12.9898 + c * 78.233) * 43758.5453) % 1;
+        if (p >= seed * 0.92 + 0.04) {
+          const x = Math.floor(c * cw);
+          const y = Math.floor(r * ch);
+          const bw = Math.ceil(cw);
+          const bh = Math.ceil(ch);
+          ctx.drawImage(textureB, x, y, bw, bh, x, y, bw, bh);
+          if (Math.abs(p - seed) < 0.08) {
+            ctx.fillStyle = c % 2 === 0 ? `rgba(6,182,212,${(0.45 * intensity).toFixed(2)})` : `rgba(236,72,153,${(0.45 * intensity).toFixed(2)})`;
+            ctx.fillRect(x, y, bw, bh);
+          }
+        }
+      }
+    }
+    ctx.restore();
+  },
+
+  shake_glitch_transition(ctx, { textureA, textureB, progress, resolution, intensity }) {
+    const p = clamp01(progress);
+    const { width: w, height: h } = resolution;
+    const amp = Math.sin(p * Math.PI) * intensity;
+    const offsetX = Math.sin(p * 42) * w * 0.075 * amp;
+    const offsetY = Math.cos(p * 37) * h * 0.055 * amp;
+    const rot = Math.sin(p * 29) * 0.08 * amp;
+    const scale = 1.04 + amp * 0.14;
+    const tex = p < 0.5 ? textureA : textureB;
+    drawMirroredTransform(ctx, tex, w, h, { offsetX, offsetY, rotRad: rot, scaleX: scale, scaleY: scale, alpha: 1 });
+    if (amp > 0.1) {
+      ctx.save();
+      ctx.globalCompositeOperation = 'screen';
+      drawMirroredTransform(ctx, tex, w, h, {
+        offsetX: offsetX + 14 * amp,
+        offsetY,
+        rotRad: rot,
+        scaleX: scale,
+        scaleY: scale,
+        alpha: 0.28 * amp,
+      });
+      drawMirroredTransform(ctx, tex, w, h, {
+        offsetX: offsetX - 14 * amp,
+        offsetY,
+        rotRad: rot,
+        scaleX: scale,
+        scaleY: scale,
+        alpha: 0.28 * amp,
+      });
+      ctx.fillStyle = `rgba(6, 182, 212, ${(0.18 * amp).toFixed(2)})`;
+      ctx.fillRect(0, h * (0.2 + 0.5 * Math.abs(Math.sin(p * 17))), w, 12);
+      ctx.fillStyle = `rgba(236, 72, 153, ${(0.18 * amp).toFixed(2)})`;
+      ctx.fillRect(0, h * (0.65 - 0.4 * Math.abs(Math.cos(p * 19))), w, 10);
+      ctx.restore();
+    }
+  },
+
+  datamosh_transition(ctx, { textureA, textureB, progress, resolution, intensity }) {
+    const p = clamp01(progress);
+    const { width: w, height: h } = resolution;
+    const smearGain = Math.sin(p * Math.PI) * 0.14 * intensity;
+    runMirroredUvPixelShader(ctx, textureA, textureB, w, h, (u, v, sA, sB, out) => {
+      const col = Math.floor(u * 18) / 18;
+      const row = Math.floor(v * 20) / 20;
+      const pxB = sB(col, row);
+      const pxA = sA(col, row);
+      const lumaDiff =
+        ((pxB[0] - pxA[0]) * 0.299 + (pxB[1] - pxA[1]) * 0.587 + (pxB[2] - pxA[2]) * 0.114) / 255;
+      const driftX = lumaDiff * smearGain;
+      const driftY = Math.sin(col * 31.4) * smearGain * 0.65;
+      const mosh = sA(u - driftX * p, v + driftY * p);
+      const next = sB(u, v);
+      const mask = clamp01(p * 1.4 - Math.abs(lumaDiff) * 0.6);
+      out[0] = mosh[0] * (1 - mask) + next[0] * mask;
+      out[1] = mosh[1] * (1 - mask) + next[1] * mask;
+      out[2] = mosh[2] * (1 - mask) + next[2] * mask;
       out[3] = 255;
     });
   },

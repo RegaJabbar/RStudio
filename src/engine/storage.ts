@@ -6,7 +6,6 @@ import type {
   Project,
 } from '../models/types';
 import { readNativeAppState, writeNativeAppState } from '../ai/nativeBridge';
-import { createSeedProjects } from './timelineEngine';
 
 const PROJECTS_KEY = 'cutcraft_projects_v1';
 const DELETED_PROJECTS_KEY = 'cutcraft_deleted_project_ids_v1';
@@ -145,27 +144,20 @@ export function loadProjects(): Project[] {
   try {
     const deletedIds = loadDeletedProjectIds();
     const raw = safeLocalGet(PROJECTS_KEY);
-    const alreadySeeded = safeLocalGet(SEEDED_KEY) === '1' || deletedIds.length > 0;
 
     if (raw === null) {
-      if (alreadySeeded) {
-        return [];
-      }
-      const seeds = createSeedProjects();
       safeLocalSet(SEEDED_KEY, '1');
-      safeLocalSet(PROJECTS_KEY, JSON.stringify(seeds));
+      safeLocalSet(PROJECTS_KEY, JSON.stringify([]));
       saveStateMetaUpdatedAt(Date.now());
-      return seeds;
+      return [];
     }
 
     const parsed = JSON.parse(raw) as Project[];
     if (!Array.isArray(parsed)) {
-      if (alreadySeeded) return [];
-      const seeds = createSeedProjects();
       safeLocalSet(SEEDED_KEY, '1');
-      safeLocalSet(PROJECTS_KEY, JSON.stringify(seeds));
+      safeLocalSet(PROJECTS_KEY, JSON.stringify([]));
       saveStateMetaUpdatedAt(Date.now());
-      return seeds;
+      return [];
     }
 
     safeLocalSet(SEEDED_KEY, '1');
