@@ -768,17 +768,25 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
         />
       )}
 
-      {activeSheet.kind === 'animation' && selectedClip && (
+      {activeSheet.kind === 'animation' && (
         <AnimationStudioSheet
           t={t}
+          project={project}
           clip={selectedClip}
           playhead={playhead}
           onClose={() => setActiveSheet({ kind: 'none' })}
           onUpdateClip={(id, patch) => handleUpdateClip(id, patch, true)}
-          onPreviewClip={() => {
-            setPlayhead(selectedClip.startTime);
-            setIsPlaying(true);
-          }}
+          onUpdateProject={(patch) => commitProject({ ...projectRef.current, ...patch })}
+          onAddClips={handleAddClips}
+          onNotify={showToast}
+          onPreviewClip={
+            selectedClip
+              ? () => {
+                  setPlayhead(selectedClip.startTime);
+                  setIsPlaying(true);
+                }
+              : undefined
+          }
         />
       )}
 
@@ -786,9 +794,13 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
         <TransitionStudioSheet
           t={t}
           project={project}
+          selectedClip={selectedClip}
+          playhead={playhead}
           initialFromClipId={activeSheet.fromClipId}
           initialToClipId={activeSheet.toClipId}
           onClose={() => setActiveSheet({ kind: 'none' })}
+          onUpdateClip={(id, patch) => handleUpdateClip(id, patch, true)}
+          onAddClips={handleAddClips}
           onUpdateProject={(nextProj) => commitProject(nextProj, true)}
           onPreviewTransition={(overlapStartTime) => {
             setPlayhead(overlapStartTime);
@@ -946,6 +958,12 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
               icon={Upload}
               label={t.dock.edit}
               onClick={() => handleTriggerImport('video')}
+            />
+            <DockButton
+              icon={Sparkles}
+              label={t.dock.animation}
+              active={activeSheet.kind === 'animation'}
+              onClick={() => setActiveSheet({ kind: 'animation' })}
             />
             <DockButton
               icon={ArrowLeftRight}

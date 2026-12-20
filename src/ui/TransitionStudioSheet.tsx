@@ -35,13 +35,18 @@ import {
   TRANSITION_PRESETS,
 } from '../engine/transitionEngine';
 import { createDefaultClip } from '../engine/timelineEngine';
+import { GlitchLabSheet } from './GlitchLabSheet';
 
 interface TransitionStudioSheetProps {
   t: TranslationDict;
   project: Project;
+  selectedClip: Clip | null;
+  playhead: number;
   initialFromClipId?: string;
   initialToClipId?: string;
   onClose: () => void;
+  onUpdateClip: (clipId: string, patch: Partial<Clip>) => void;
+  onAddClips: (clips: Clip[]) => void;
   onUpdateProject: (nextProject: Project) => void;
   onPreviewTransition: (overlapStartTime: number) => void;
   onShowToast?: (msg: string) => void;
@@ -57,9 +62,13 @@ const SDF_SHAPES: Array<{ id: SdfShapeVariant; label: string }> = [
 export const TransitionStudioSheet: React.FC<TransitionStudioSheetProps> = ({
   t,
   project,
+  selectedClip,
+  playhead,
   initialFromClipId,
   initialToClipId,
   onClose,
+  onUpdateClip,
+  onAddClips,
   onUpdateProject,
   onPreviewTransition,
   onShowToast,
@@ -79,7 +88,7 @@ export const TransitionStudioSheet: React.FC<TransitionStudioSheetProps> = ({
   const [selectedPairKey, setSelectedPairKey] = useState<string>(
     defaultPair ? `${defaultPair.fromClip.id}::${defaultPair.toClip.id}` : ''
   );
-  const [categoryFilter, setCategoryFilter] = useState<'all' | TransitionCategory>('all');
+  const [categoryFilter, setCategoryFilter] = useState<'all' | 'glitches_lab' | TransitionCategory>('all');
   const [search, setSearch] = useState('');
 
   const activePair = useMemo(() => {
@@ -90,6 +99,7 @@ export const TransitionStudioSheet: React.FC<TransitionStudioSheetProps> = ({
   const currentConfig: ClipTransitionConfig | null = activePair?.transition ?? null;
 
   const filteredPresets = useMemo(() => {
+    if (categoryFilter === 'glitches_lab') return [];
     const q = search.trim().toLowerCase();
     return TRANSITION_PRESETS.filter((p) => {
       if (categoryFilter !== 'all' && p.category !== categoryFilter) return false;
@@ -243,12 +253,12 @@ export const TransitionStudioSheet: React.FC<TransitionStudioSheetProps> = ({
             {t.dock.transitions}
           </h3>
           <span className="rounded-md bg-cyan-500/15 px-1.5 py-0.5 font-mono text-[10px] font-bold text-cyan-600 dark:text-cyan-300">
-            38 Presets
+            {TRANSITION_PRESETS.length} Presets
           </span>
         </div>
 
         <div className="flex items-center gap-1.5">
-          {activePair && (
+          {activePair && categoryFilter !== 'glitches_lab' && (
             <button
               type="button"
               onClick={handlePreview}
@@ -281,9 +291,21 @@ export const TransitionStudioSheet: React.FC<TransitionStudioSheetProps> = ({
                 : 'bg-zinc-100 text-zinc-700 dark:bg-[#222228] dark:text-zinc-300'
             }`}
           >
-            All (38)
+            All ({TRANSITION_PRESETS.length})
           </button>
-          {TRANSITION_CATEGORIES.map((cat) => (
+          <button
+            type="button"
+            onClick={() => setCategoryFilter('glitches_lab')}
+            className={`inline-flex shrink-0 items-center gap-1 rounded-lg px-2.5 py-1 text-[11px] font-semibold ${
+              categoryFilter === 'glitches_lab'
+                ? 'bg-fuchsia-600 text-white dark:bg-fuchsia-500 dark:text-white'
+                : 'bg-fuchsia-500/10 text-fuchsia-700 hover:bg-fuchsia-500/20 dark:text-fuchsia-300'
+            }`}
+          >
+            <Zap className="h-3 w-3" />
+            <span>Glitches</span>
+          </button>
+          {TRANSITION_CATEGORIES.filter((cat) => cat.id !== 'glitch').map((cat) => (
             <button
               key={cat.id}
               type="button"
@@ -300,6 +322,7 @@ export const TransitionStudioSheet: React.FC<TransitionStudioSheetProps> = ({
         </div>
 
         {/* Pair Picker + Search */}
+        {categoryFilter !== 'glitches_lab' && (
         <div className="flex flex-wrap items-center gap-2">
           {pairs.length > 0 && (
             <select
@@ -321,14 +344,29 @@ export const TransitionStudioSheet: React.FC<TransitionStudioSheetProps> = ({
               type="text"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search 38 transitions..."
+              placeholder={`Search ${TRANSITION_PRESETS.length} transitions...`}
               className="h-8 w-full rounded-lg border border-zinc-200 bg-zinc-50 pl-8 pr-2.5 text-xs outline-none focus:border-cyan-500 dark:border-zinc-700 dark:bg-[#09090B]"
             />
           </div>
         </div>
+        )}
       </div>
 
       {/* Main Content */}
+      {categoryFilter === 'glitches_lab' ? (
+        <GlitchLabSheet
+          project={project}
+          selectedClip={selectedClip}
+          playhead={playhead}
+          initialTab="transitions"
+          embedded
+          onClose={onClose}
+          onUpdateClip={onUpdateClip}
+          onUpdateProject={(patch) => onUpdateProject({ ...project, ...patch })}
+          onAddClips={onAddClips}
+          onNotify={onShowToast}
+        />
+      ) : (
       <div className="flex-1 space-y-3 overflow-y-auto p-3 text-xs">
         {!activePair ? (
           <div className="flex flex-col items-center justify-center gap-2.5 rounded-2xl border border-dashed border-zinc-300 bg-zinc-50 p-6 text-center dark:border-zinc-700 dark:bg-[#09090B]">
@@ -531,6 +569,7 @@ export const TransitionStudioSheet: React.FC<TransitionStudioSheetProps> = ({
           </>
         )}
       </div>
+      )}
     </div>
   );
 };

@@ -64,6 +64,8 @@ interface GlitchLabSheetProps {
   project: Project;
   selectedClip: Clip | null;
   playhead: number;
+  initialTab?: LabTab;
+  embedded?: boolean;
   onClose: () => void;
   onUpdateClip: (clipId: string, patch: Partial<Clip>) => void;
   onUpdateProject: (patch: Partial<Project>) => void;
@@ -75,13 +77,15 @@ export const GlitchLabSheet: React.FC<GlitchLabSheetProps> = ({
   project,
   selectedClip,
   playhead,
+  initialTab = 'effects',
+  embedded = false,
   onClose,
   onUpdateClip,
   onUpdateProject,
   onAddClips,
   onNotify,
 }) => {
-  const [tab, setTab] = useState<LabTab>('effects');
+  const [tab, setTab] = useState<LabTab>(initialTab);
   const [partFilter, setPartFilter] = useState<'all' | GlitchPartId>('all');
   const [genreFilter, setGenreFilter] = useState<'All' | ComboGenre>('All');
   const [query, setQuery] = useState('');
@@ -384,24 +388,32 @@ export const GlitchLabSheet: React.FC<GlitchLabSheetProps> = ({
   };
 
   return (
-    <div className="flex max-h-[54dvh] flex-col border-t border-zinc-200 bg-white dark:border-zinc-800 dark:bg-[#111116]">
+    <div
+      className={
+        embedded
+          ? 'flex min-h-0 flex-1 flex-col bg-white dark:bg-[#111116]'
+          : 'flex max-h-[54dvh] flex-col border-t border-zinc-200 bg-white dark:border-zinc-800 dark:bg-[#111116]'
+      }
+    >
       {/* Header */}
-      <div className="flex shrink-0 items-center justify-between gap-2 border-b border-zinc-200 px-3 py-1.5 dark:border-zinc-800">
-        <div className="flex min-w-0 items-center gap-2">
-          <Zap className="h-4 w-4 shrink-0 text-fuchsia-500" />
-          <span className="truncate text-xs font-bold tracking-tight text-zinc-900 dark:text-zinc-100">
-            50-Style Glitch Lab · 100% Offline
-          </span>
+      {!embedded && (
+        <div className="flex shrink-0 items-center justify-between gap-2 border-b border-zinc-200 px-3 py-1.5 dark:border-zinc-800">
+          <div className="flex min-w-0 items-center gap-2">
+            <Zap className="h-4 w-4 shrink-0 text-fuchsia-500" />
+            <span className="truncate text-xs font-bold tracking-tight text-zinc-900 dark:text-zinc-100">
+              50-Style Glitch Lab · 100% Offline
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close Glitch Lab"
+            className="flex min-h-[30px] min-w-[30px] shrink-0 items-center justify-center rounded-lg hover:bg-zinc-100 dark:hover:bg-zinc-800"
+          >
+            <X className="h-4 w-4" />
+          </button>
         </div>
-        <button
-          type="button"
-          onClick={onClose}
-          aria-label="Close Glitch Lab"
-          className="flex min-h-[30px] min-w-[30px] shrink-0 items-center justify-center rounded-lg hover:bg-zinc-100 dark:hover:bg-zinc-800"
-        >
-          <X className="h-4 w-4" />
-        </button>
-      </div>
+      )}
 
       {/* Primary Tabs */}
       <div className="flex max-w-full shrink-0 items-center gap-1 overflow-x-auto border-b border-zinc-200 px-2.5 py-1.5 no-scrollbar dark:border-zinc-800">

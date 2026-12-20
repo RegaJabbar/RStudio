@@ -3,7 +3,6 @@ import { Activity, Grid, RotateCcw, Sparkles, Upload, X } from 'lucide-react';
 import type { BlendMode, Clip, ClipFitMode, MediaAsset, Project, SpeedCurvePreset, VoiceChangerPreset } from '../models/types';
 import { ASPECT_RATIO_PRESETS, FILTER_PRESETS } from '../engine/canvasCompositor';
 import { createDefaultAdjustments, createDefaultClip, detectBeatMarkers } from '../engine/timelineEngine';
-import { GlitchLabSheet } from './GlitchLabSheet';
 
 export type ActivePanelKind =
   | null
@@ -60,21 +59,6 @@ export const ClipInspectorSheets: React.FC<ClipInspectorSheetsProps> = ({
   onNotify,
 }) => {
   if (!panel) return null;
-
-  if (panel === 'effects') {
-    return (
-      <GlitchLabSheet
-        project={project}
-        selectedClip={selectedClip}
-        playhead={playhead}
-        onClose={onClose}
-        onUpdateClip={onUpdateClip}
-        onUpdateProject={onUpdateProject}
-        onAddClips={onAddClips}
-        onNotify={onNotify}
-      />
-    );
-  }
 
   return (
     <div className="flex max-h-[40dvh] flex-col border-t border-zinc-200 bg-white dark:border-zinc-800 dark:bg-[#141418]">
@@ -490,6 +474,44 @@ export const ClipInspectorSheets: React.FC<ClipInspectorSheetsProps> = ({
                 <span>{s.label}</span>
               </button>
             ))}
+          </div>
+        )}
+
+        {panel === 'effects' && (
+          <div className="space-y-3">
+            <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+              {[
+                { kind: 'light-leak', label: 'Light Leak', desc: 'Warm anamorphic lens glow' },
+                { kind: 'warm-bloom', label: 'Warm Bloom', desc: 'Soft golden atmospheric haze' },
+                { kind: 'soft-vignette', label: 'Soft Vignette', desc: 'Balanced cinema edge falloff' },
+              ].map((ef) => (
+                <button
+                  key={ef.kind}
+                  type="button"
+                  onClick={() => {
+                    onAddClips([
+                      createDefaultClip({
+                        trackId: 'track_effect',
+                        type: 'effect',
+                        name: ef.label,
+                        startTime: Number(playhead.toFixed(2)),
+                        duration: 3.5,
+                        effectKind: ef.kind,
+                        effectIntensity: 0.8,
+                      }),
+                    ]);
+                    onNotify?.(`Added ${ef.label} effect`);
+                  }}
+                  className="flex min-h-[54px] flex-col items-start justify-center rounded-xl border border-zinc-200 px-3 py-2 text-left transition-colors hover:border-cyan-500 dark:border-zinc-800"
+                >
+                  <span className="font-semibold text-zinc-900 dark:text-zinc-100">{ef.label}</span>
+                  <span className="text-[10px] text-zinc-500 dark:text-zinc-400">{ef.desc}</span>
+                </button>
+              ))}
+            </div>
+            <p className="text-[11px] text-zinc-500 dark:text-zinc-400">
+              All 50 Glitch styles are now inside Animations → Glitches and Transitions → Glitches.
+            </p>
           </div>
         )}
 

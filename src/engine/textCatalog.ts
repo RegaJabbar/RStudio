@@ -261,7 +261,7 @@ export const TEXT_TEMPLATES: TextTemplatePreset[] = [
     name: 'Scrolling Credits',
     category: 'Cinema',
     description: 'Film-style ending credits.',
-    sample: 'DIRECTED BY REGA JABBAR\nEDITED IN RSTUDIO 0.6.0\nTHANKS FOR WATCHING',
+    sample: 'DIRECTED BY REGA JABBAR\nEDITED IN RSTUDIO 0.7.0\nTHANKS FOR WATCHING',
     style: {
       fontSize: 26,
       fontWeight: 600,

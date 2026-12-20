@@ -123,6 +123,7 @@ export interface TranslationDict {
     motionGraphics: string;
     aiMotion: string;
     libraryRecipes: string;
+    glitchesAnim: string;
     duration: string;
     intensity: string;
     applyRecipe: string;
@@ -214,7 +215,7 @@ const en: TranslationDict = {
     offlineEngineDesc: 'All video rendering, captions, segmentation, animations, and Text-to-AI voice synthesis run locally without internet access.',
     aboutSection: 'About',
     versionLabel: 'App Version',
-    versionValue: '0.6.0',
+    versionValue: '0.7.0',
     createdBy: 'Created by Rega Jabbar',
     freeForYou: 'Free for you',
   },
@@ -289,6 +290,7 @@ const en: TranslationDict = {
     motionGraphics: 'Motion GFX',
     aiMotion: 'AI Motion',
     libraryRecipes: 'Library & Recipes',
+    glitchesAnim: 'Glitches',
     duration: 'Duration',
     intensity: 'Intensity',
     applyRecipe: 'Apply Recipe',
@@ -380,7 +382,7 @@ const ckb: TranslationDict = {
     offlineEngineDesc: 'هەموو مۆنتاژ، ژێرنووس، بڕین، ئەنیمەیشن و دەنگسازی زیرەک بە تەواوی بێ ئینتەرنێت کاردەکەن.',
     aboutSection: 'دەربارە',
     versionLabel: 'وەشانی ئەپ',
-    versionValue: '0.6.0',
+    versionValue: '0.7.0',
     createdBy: 'Created by Rega Jabbar',
     freeForYou: 'Free for you',
   },
@@ -455,6 +457,7 @@ const ckb: TranslationDict = {
     motionGraphics: 'مۆشن گرافیک',
     aiMotion: 'جوڵەی AI',
     libraryRecipes: 'کتێبخانە و ڕێچکەکان',
+    glitchesAnim: 'گلیچەکان',
     duration: 'ماوە',
     intensity: 'توندێتی',
     applyRecipe: 'جێبەجێکردن',
@@ -546,7 +549,7 @@ const ar: TranslationDict = {
     offlineEngineDesc: 'تعمل جميع عمليات المعالجة والترجمة وعزل الخلفية والحركة وتحويل النص إلى كلام محلياً بالكامل بدون إنترنت.',
     aboutSection: 'حول التطبيق',
     versionLabel: 'إصدار التطبيق',
-    versionValue: '0.6.0',
+    versionValue: '0.7.0',
     createdBy: 'Created by Rega Jabbar',
     freeForYou: 'Free for you',
   },
@@ -621,6 +624,7 @@ const ar: TranslationDict = {
     motionGraphics: 'موشن جرافيك',
     aiMotion: 'حركة ذكية',
     libraryRecipes: 'المكتبة والوصفات',
+    glitchesAnim: 'جليتش',
     duration: 'المدة',
     intensity: 'القوة',
     applyRecipe: 'تطبيق الوصفة',

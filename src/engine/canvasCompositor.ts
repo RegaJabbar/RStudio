@@ -15,6 +15,11 @@ import {
   renderStaticNoiseTextLayer,
 } from './glitchTextEngine';
 import { applyGlitchEffectToFrame } from './glitchFxEngine';
+import {
+  applyAnimMaskClip,
+  renderAtmosphericAnimOverlays,
+  renderSplitAnd3DLayer,
+} from './animationCanvasFx';
 
 export interface FilterPreset {
   id: string;
@@ -138,6 +143,11 @@ function renderSingleVisualClipToContext(
 
   ctx.translate(cx, cy);
   ctx.rotate(rotRad);
+  if (Math.abs(animEval.skewX) > 0.1 || Math.abs(animEval.skewY) > 0.1) {
+    const tx = Math.tan((Math.max(-45, Math.min(45, animEval.skewX)) * Math.PI) / 180);
+    const ty = Math.tan((Math.max(-45, Math.min(45, animEval.skewY)) * Math.PI) / 180);
+    ctx.transform(1, ty, tx, 1, 0, 0);
+  }
   ctx.scale(sx, sy);
 
   let boxW = width * 0.85;
@@ -148,7 +158,9 @@ function renderSingleVisualClipToContext(
     boxW = width * baseScale;
     boxH = height * baseScale;
 
-    if (animEval.clipPercent < 1) {
+    if (animEval.maskShape !== 'none' && animEval.maskProgress < 0.995) {
+      applyAnimMaskClip(ctx, animEval.maskShape, animEval.maskProgress, boxW, boxH);
+    } else if (animEval.clipPercent < 1) {
       ctx.beginPath();
       ctx.rect(-boxW / 2, -boxH / 2, boxW * animEval.clipPercent, boxH);
       ctx.clip();
@@ -157,24 +169,32 @@ function renderSingleVisualClipToContext(
     const mediaEl =
       mediaElements.get(clip.id) ?? (clip.mediaId ? mediaElements.get(clip.mediaId) : undefined);
     const effectiveFit = clip.fitMode ?? defaultFitMode;
-    if (clip.cutout.enabled && clip.cutout.mode === 'chroma') {
-      drawWithChromaKey(ctx, clip, localTime, mediaEl, -boxW / 2, -boxH / 2, boxW, boxH);
-    } else {
-      if (clip.cutout.enabled && clip.cutout.mode === 'smart') {
-        ctx.beginPath();
-        ctx.ellipse(0, 0, boxW * 0.36, boxH * 0.42, 0, 0, Math.PI * 2);
-        ctx.clip();
-      }
-      if (mediaEl) {
-        if (effectiveFit === 'contain') {
-          drawMediaContain(ctx, mediaEl, -boxW / 2, -boxH / 2, boxW, boxH);
-        } else {
-          drawMediaCover(ctx, mediaEl, -boxW / 2, -boxH / 2, boxW, boxH);
-        }
+    const drawMediaContent = (targetCtx: CanvasRenderingContext2D) => {
+      if (clip.cutout.enabled && clip.cutout.mode === 'chroma') {
+        drawWithChromaKey(targetCtx, clip, localTime, mediaEl, -boxW / 2, -boxH / 2, boxW, boxH);
       } else {
-        drawSyntheticFootage(ctx, clip, localTime, -boxW / 2, -boxH / 2, boxW, boxH);
+        if (clip.cutout.enabled && clip.cutout.mode === 'smart') {
+          targetCtx.beginPath();
+          targetCtx.ellipse(0, 0, boxW * 0.36, boxH * 0.42, 0, 0, Math.PI * 2);
+          targetCtx.clip();
+        }
+        if (mediaEl) {
+          if (effectiveFit === 'contain') {
+            drawMediaContain(targetCtx, mediaEl, -boxW / 2, -boxH / 2, boxW, boxH);
+          } else {
+            drawMediaCover(targetCtx, mediaEl, -boxW / 2, -boxH / 2, boxW, boxH);
+          }
+        } else {
+          drawSyntheticFootage(targetCtx, clip, localTime, -boxW / 2, -boxH / 2, boxW, boxH);
+        }
       }
+    };
+
+    const renderedSplit = renderSplitAnd3DLayer(ctx, animEval, boxW, boxH, drawMediaContent);
+    if (!renderedSplit) {
+      drawMediaContent(ctx);
     }
+    // Media drawn above (with split/3D support)
 
     if (filterPreset?.tint && filterIntensity > 0.02) {
       ctx.save();
@@ -234,6 +254,8 @@ function renderSingleVisualClipToContext(
       }
       ctx.restore();
     }
+
+    renderAtmosphericAnimOverlays(ctx, animEval, boxW, boxH, localTime);
   } else if (clip.type === 'text') {
     const dims = drawTextLayer(ctx, clip, localTime, animEval, width, height);
     boxW = dims.w;
@@ -802,9 +824,30 @@ function drawTextLayer(
   const revealMode = style?.revealMode || 'normal';
   const clipProg = Math.min(1, Math.max(0, localTime / clipDur));
 
-  if (animEval.typewriterRatio < 1) {
-    const visibleLen = Math.max(1, Math.floor(fullText.length * animEval.typewriterRatio));
+  if (animEval.randomCharsOutProgress >= 0) {
+    const k = animEval.randomCharsOutProgress;
+    text = fullText
+      .split('')
+      .map((ch, idx) => {
+        if (ch === ' ' || ch === '\n') return ch;
+        const threshold = ((idx * 37 + 13) % 97) / 97;
+        return threshold < k ? ' ' : ch;
+      })
+      .join('');
+  } else if (animEval.letterRevealMode !== 'none' || animEval.typewriterRatio < 1) {
+    const ratio = Math.max(0, Math.min(1, animEval.typewriterRatio));
+    const visibleLen =
+      ratio <= 0.01 ? 0 : Math.max(1, Math.floor(fullText.length * ratio));
     text = fullText.slice(0, visibleLen);
+  } else if (animEval.wordRevealMode !== 'none') {
+    const wordsAll = fullText.split(/\s+/).filter(Boolean);
+    if (wordsAll.length > 0) {
+      const count = Math.max(
+        0,
+        Math.min(wordsAll.length, Math.ceil(animEval.wordRevealRatio * wordsAll.length))
+      );
+      text = wordsAll.slice(0, count).join(' ');
+    }
   } else if (revealMode === 'word-by-word') {
     const wordsAll = fullText.split(/\s+/).filter(Boolean);
     if (wordsAll.length > 1) {
@@ -839,8 +882,9 @@ function drawTextLayer(
   ctx.font = fontDecl;
   ctx.textBaseline = 'middle';
   ctx.textAlign = style?.alignment || 'center';
-  if ('letterSpacing' in ctx && typeof style?.letterSpacing === 'number') {
-    (ctx as CanvasRenderingContext2D & { letterSpacing: string }).letterSpacing = `${style.letterSpacing}px`;
+  const effectiveLetterSpacing = (style?.letterSpacing ?? 0) + animEval.trackingDelta;
+  if ('letterSpacing' in ctx) {
+    (ctx as CanvasRenderingContext2D & { letterSpacing: string }).letterSpacing = `${effectiveLetterSpacing}px`;
   }
   ctx.direction = /[\u0600-\u06FF]/.test(text) ? 'rtl' : 'ltr';
 
@@ -885,8 +929,10 @@ function drawTextLayer(
     ctx.translate(0, scrollOffset);
   }
 
-  // Mask Expansion & Horizontal Wipe Clipping
-  if (animEval.maskExpandProgress < 0.995) {
+  // Geometric Mask, Mask Expansion & Horizontal Wipe Clipping
+  if (animEval.maskShape !== 'none' && animEval.maskProgress < 0.995) {
+    applyAnimMaskClip(ctx, animEval.maskShape, animEval.maskProgress, boxW + 24, boxH + 24);
+  } else if (animEval.maskExpandProgress < 0.995) {
     const r = Math.max(8, Math.hypot(boxW, boxH) * 0.6 * animEval.maskExpandProgress);
     ctx.beginPath();
     ctx.ellipse(0, 0, Math.max(10, (boxW * 0.62) * animEval.maskExpandProgress), r * 0.85, 0, 0, Math.PI * 2);
@@ -895,6 +941,14 @@ function drawTextLayer(
     ctx.beginPath();
     ctx.rect(-boxW / 2 - 12, -boxH / 2 - 12, (boxW + 24) * animEval.clipPercent, boxH + 24);
     ctx.clip();
+  }
+
+  // Wave & Flutter kinetic text vertical sway
+  if (animEval.textWaveAmp > 0.2 || animEval.textFlutterAmp > 0.2) {
+    const waveY =
+      Math.sin(localTime * 11) * animEval.textWaveAmp * 0.42 +
+      Math.cos(localTime * 19) * animEval.textFlutterAmp * 0.36;
+    ctx.translate(0, waveY);
   }
 
   // Background box (including LED board accent or News lower-third accent bar if applicable)
@@ -1270,11 +1324,44 @@ function drawTextLayer(
       style?.strokeWidth ?? 0
     );
     renderPixelDissolveParticles(ctx, tiles, dissolveAmt, maxW, totalH);
+  } else if (animEval.splitMode !== 'none') {
+    const renderedSplit = renderSplitAnd3DLayer(ctx, animEval, boxW, boxH, (tctx) => {
+      if (isStaticActive) {
+        renderStaticNoiseTextLayer(tctx, renderTextBody, boxW, boxH, localTime, effectiveStaticIntensity);
+      } else {
+        renderTextBody(tctx);
+      }
+    });
+    if (!renderedSplit) {
+      if (isStaticActive) {
+        renderStaticNoiseTextLayer(ctx, renderTextBody, boxW, boxH, localTime, effectiveStaticIntensity);
+      } else {
+        renderTextBody(ctx);
+      }
+    }
   } else if (isStaticActive) {
     renderStaticNoiseTextLayer(ctx, renderTextBody, boxW, boxH, localTime, effectiveStaticIntensity);
   } else {
-    renderTextBody(ctx);
+    if (animEval.textTrailAlpha > 0.05) {
+      for (let ti = 3; ti >= 1; ti--) {
+        ctx.save();
+        ctx.globalAlpha *= animEval.textTrailAlpha * (0.38 / ti);
+        ctx.translate(-ti * 18, 0);
+        renderTextBody(ctx);
+        ctx.restore();
+      }
+    }
+    if (animEval.outlineOnlyAmount > 0.15) {
+      ctx.save();
+      ctx.globalAlpha *= 1 - animEval.outlineOnlyAmount * 0.7;
+      renderTextBody(ctx);
+      ctx.restore();
+    } else {
+      renderTextBody(ctx);
+    }
   }
+
+  renderAtmosphericAnimOverlays(ctx, animEval, boxW, boxH, localTime);
 
   // Error Text Animation HUD chrome (brackets, fault badge, interruption bars)
   if (errorInfo && (hasErrorAnim || hasErrorStyle)) {
@@ -1455,6 +1542,19 @@ function drawEffectLayer(
     const g = ctx.createRadialGradient(-width * 0.35, -height * 0.3, 10, -width * 0.35, -height * 0.3, width * 0.65);
     g.addColorStop(0, `rgba(249, 115, 22, ${0.28 + 0.12 * Math.sin(t * 2)})`);
     g.addColorStop(1, 'rgba(249, 115, 22, 0)');
+    ctx.fillStyle = g;
+    ctx.fillRect(-width / 2, -height / 2, width, height);
+  } else if (kind === 'warm-bloom') {
+    const g = ctx.createRadialGradient(0, -height * 0.1, 10, 0, 0, Math.max(width, height) * 0.62);
+    g.addColorStop(0, `rgba(251, 191, 36, ${(0.22 + 0.06 * Math.sin(t * 1.4)).toFixed(3)})`);
+    g.addColorStop(0.55, 'rgba(249, 115, 22, 0.09)');
+    g.addColorStop(1, 'rgba(249, 115, 22, 0)');
+    ctx.fillStyle = g;
+    ctx.fillRect(-width / 2, -height / 2, width, height);
+  } else if (kind === 'soft-vignette') {
+    const g = ctx.createRadialGradient(0, 0, Math.min(width, height) * 0.25, 0, 0, Math.max(width, height) * 0.72);
+    g.addColorStop(0, 'rgba(0, 0, 0, 0)');
+    g.addColorStop(1, 'rgba(0, 0, 0, 0.58)');
     ctx.fillStyle = g;
     ctx.fillRect(-width / 2, -height / 2, width, height);
   }
