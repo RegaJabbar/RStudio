@@ -2,6 +2,9 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Copy, Crosshair, Pencil, RotateCw, Trash2, ZoomIn } from 'lucide-react';
 import type { Clip, MediaAsset, Project } from '../models/types';
 import { getCanvasDimensions, renderProjectFrame } from '../engine/canvasCompositor';
+import type { FilterCompareMode, FilterPreset } from '../engine/filterTypes';
+import type { EffectPreviewQuality } from '../engine/effectTypes';
+import type { EffectCompareMode } from './EffectsStudioSheet';
 import {
   getMappedSourceTime,
   getSpeedMultiplierAtProgress,
@@ -25,6 +28,14 @@ interface InteractiveCanvasProps {
   onBumpTextSize?: (clipId: string, delta: number) => void;
   onDuplicateClip?: (clipId: string) => void;
   onDeleteClip?: (clipId: string) => void;
+  filterCompareMode?: FilterCompareMode;
+  filterCompareSplit?: number;
+  onFilterCompareSplitChange?: (split: number) => void;
+  customFilterPresets?: FilterPreset[];
+  effectCompareMode?: EffectCompareMode;
+  effectCompareSplit?: number;
+  onEffectCompareSplitChange?: (split: number) => void;
+  effectPreviewQuality?: EffectPreviewQuality;
 }
 
 export const InteractiveCanvas: React.FC<InteractiveCanvasProps> = ({
@@ -42,6 +53,14 @@ export const InteractiveCanvas: React.FC<InteractiveCanvasProps> = ({
   onBumpTextSize,
   onDuplicateClip,
   onDeleteClip,
+  filterCompareMode = 'off',
+  filterCompareSplit = 0.5,
+  onFilterCompareSplitChange,
+  customFilterPresets,
+  effectCompareMode = 'off',
+  effectCompareSplit = 0.5,
+  onEffectCompareSplitChange,
+  effectPreviewQuality = 'balanced',
 }) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const mediaElementsRef = useRef<Map<string, HTMLImageElement | HTMLVideoElement>>(new Map());
@@ -159,8 +178,28 @@ export const InteractiveCanvas: React.FC<InteractiveCanvasProps> = ({
       mediaMap,
       mediaElements: mediaElementsRef.current,
       showSnapGuides: snapGuides,
+      filterCompareMode,
+      filterCompareSplit,
+      customFilterPresets,
+      effectCompareMode,
+      effectCompareSplit,
+      effectPreviewQuality,
     });
-  }, [project, playhead, selectedClipId, mediaMap, dims.width, dims.height, snapGuides]);
+  }, [
+    project,
+    playhead,
+    selectedClipId,
+    mediaMap,
+    dims.width,
+    dims.height,
+    snapGuides,
+    filterCompareMode,
+    filterCompareSplit,
+    customFilterPresets,
+    effectCompareMode,
+    effectCompareSplit,
+    effectPreviewQuality,
+  ]);
 
   const selectedClip = project.clips.find((c) => c.id === selectedClipId) || null;
 
@@ -348,6 +387,49 @@ export const InteractiveCanvas: React.FC<InteractiveCanvasProps> = ({
         className="max-h-full max-w-full cursor-grab touch-none rounded-lg border border-zinc-200/80 shadow-lg active:cursor-grabbing dark:border-zinc-800/80"
         style={{ aspectRatio: `${dims.width} / ${dims.height}` }}
       />
+
+      {/* Before / After Comparison Badge or Split Wipe Divider */}
+      {(filterCompareMode === 'before' || effectCompareMode === 'before') && (
+        <div className="pointer-events-none absolute left-2 top-2 rounded-lg bg-amber-500/90 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-zinc-950 shadow">
+          Original
+        </div>
+      )}
+
+      {(filterCompareMode === 'split' || effectCompareMode === 'split') && (
+        <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
+          <div
+            className="relative h-full max-w-full"
+            style={{ aspectRatio: `${dims.width} / ${dims.height}` }}
+          >
+            <span className="absolute left-2 top-2 rounded bg-black/65 px-1.5 py-0.5 text-[9px] font-bold uppercase text-white">
+              Before
+            </span>
+            <span className="absolute right-2 top-2 rounded bg-cyan-500/90 px-1.5 py-0.5 text-[9px] font-bold uppercase text-zinc-950">
+              After
+            </span>
+            <div
+              style={{
+                left: `${Math.max(5, Math.min(95, (effectCompareMode === 'split' ? effectCompareSplit : filterCompareSplit) * 100))}%`,
+              }}
+              className="absolute inset-y-0 -ml-px w-0.5 bg-white shadow-[0_0_8px_rgba(0,0,0,0.8)]"
+            />
+            <input
+              type="range"
+              aria-label="Before and after split comparison"
+              min={0.05}
+              max={0.95}
+              step={0.01}
+              value={effectCompareMode === 'split' ? effectCompareSplit : filterCompareSplit}
+              onChange={(e) => {
+                const v = Number(e.target.value);
+                if (effectCompareMode === 'split') onEffectCompareSplitChange?.(v);
+                else onFilterCompareSplitChange?.(v);
+              }}
+              className="pointer-events-auto absolute inset-0 h-full w-full cursor-ew-resize opacity-0"
+            />
+          </div>
+        </div>
+      )}
 
       {/* Quick Top-Right Layer Actions for Selected Visual Clip */}
       {selectedClip && selectedClip.type !== 'audio' && (

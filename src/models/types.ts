@@ -14,7 +14,20 @@ export type EasingType = 'linear' | 'ease-in' | 'ease-out' | 'ease-in-out' | 'bo
 export interface Keyframe {
   id: string;
   timeOffset: number; // relative to clip start (seconds)
-  property: 'x' | 'y' | 'scaleX' | 'scaleY' | 'rotation' | 'opacity' | 'hue';
+  property:
+    | 'x'
+    | 'y'
+    | 'scaleX'
+    | 'scaleY'
+    | 'rotation'
+    | 'opacity'
+    | 'hue'
+    | 'intensity'
+    | 'blur'
+    | 'brightness'
+    | 'glowStrength'
+    | 'particleDensity'
+    | 'speed';
   value: number;
   easing: EasingType;
   bezier?: [number, number, number, number];
@@ -232,7 +245,7 @@ export interface Clip {
   noiseReduce: boolean;
   voiceChanger: VoiceChangerPreset;
   filterId: string;
-  filterIntensity: number; // 0 to 1
+  filterIntensity: number; // 0 to 2 (0% to 200%, default 1)
   adjust: ColorAdjustments;
   cutout: CutoutConfig;
   motionBlur: number; // 0 to 100
@@ -245,7 +258,31 @@ export interface Clip {
   textStyle?: TextStyleConfig;
   stickerKind?: string;
   effectKind?: string;
-  effectIntensity?: number; // 0 to 1
+  effectIntensity?: number; // 0 to 2 (0% to 200%)
+  effectEnabled?: boolean; // default true
+  effectSection?: 'video' | 'body' | 'photo' | 'ai';
+  effectOrder?: number; // stacking order among overlapping effect clips
+  effectParams?: Partial<{
+    intensity: number;
+    speed: number;
+    scale: number;
+    blur: number;
+    brightness: number;
+    contrast: number;
+    saturation: number;
+    rotation: number;
+    posX: number;
+    posY: number;
+    direction: number;
+    color: string;
+    glowStrength: number;
+    particleDensity: number;
+    particleSize: number;
+    motionStrength: number;
+    blendMode: BlendMode;
+    opacity: number;
+    seed: number;
+  }>;
   beatMarkers?: number[];
   captionsWords?: WordTiming[];
   ttsMeta?: {

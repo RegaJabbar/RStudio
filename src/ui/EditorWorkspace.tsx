@@ -71,6 +71,10 @@ import { AutoTranslateSheet } from './AutoTranslateSheet';
 import { AnimationStudioSheet } from './AnimationStudioSheet';
 import { TextToAiSheet } from './TextToAiSheet';
 import { ClipInspectorSheets, type ActivePanelKind } from './ClipInspectorSheets';
+import type { FilterCompareMode, FilterPreset } from '../engine/filterTypes';
+import type { EffectPreviewQuality } from '../engine/effectTypes';
+import { loadEffectPreviewQuality } from '../engine/effectStorage';
+import type { EffectCompareMode } from './EffectsStudioSheet';
 import { TransitionStudioSheet } from './TransitionStudioSheet';
 import { ExportModal } from './ExportModal';
 import { createDefaultTextStyle } from '../engine/timelineEngine';
@@ -124,6 +128,12 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
   const [activeSheet, setActiveSheet] = useState<StudioSheet>({ kind: 'none' });
   const [showExport, setShowExport] = useState(false);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
+  const [filterCompareMode, setFilterCompareMode] = useState<FilterCompareMode>('off');
+  const [filterCompareSplit, setFilterCompareSplit] = useState<number>(0.5);
+  const [customFilterPresets, setCustomFilterPresets] = useState<FilterPreset[]>([]);
+  const [effectCompareMode, setEffectCompareMode] = useState<EffectCompareMode>('off');
+  const [effectCompareSplit, setEffectCompareSplit] = useState<number>(0.5);
+  const [effectPreviewQuality, setEffectPreviewQuality] = useState<EffectPreviewQuality>(() => loadEffectPreviewQuality());
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const importTargetRef = useRef<'video' | 'overlay' | 'audio'>('video');
@@ -146,6 +156,15 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
     const timer = setTimeout(() => setToastMsg(null), 2600);
     return () => clearTimeout(timer);
   }, [toastMsg]);
+
+  useEffect(() => {
+    if (!(activeSheet.kind === 'inspector' && activeSheet.panel === 'filters')) {
+      setFilterCompareMode('off');
+    }
+    if (!(activeSheet.kind === 'inspector' && activeSheet.panel === 'effects')) {
+      setEffectCompareMode('off');
+    }
+  }, [activeSheet]);
 
   // Capture a snapshot onto Undo stack (e.g. right when drag/slider begins)
   const recordSnapshotForUndo = () => {
@@ -584,6 +603,14 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
         }}
         onDuplicateClip={handleDuplicateSelected}
         onDeleteClip={handleDeleteSelected}
+        filterCompareMode={filterCompareMode}
+        filterCompareSplit={filterCompareSplit}
+        onFilterCompareSplitChange={setFilterCompareSplit}
+        customFilterPresets={customFilterPresets}
+        effectCompareMode={effectCompareMode}
+        effectCompareSplit={effectCompareSplit}
+        onEffectCompareSplitChange={setEffectCompareSplit}
+        effectPreviewQuality={effectPreviewQuality}
       />
 
       {/* ZONE 3: MIDDLE PLAYBACK, QUICK +TEXT & SCRUBBING BAR */}
@@ -836,6 +863,15 @@ export const EditorWorkspace: React.FC<EditorWorkspaceProps> = ({
           onAddClips={handleAddClips}
           onTriggerMediaImport={handleTriggerImport}
           onNotify={showToast}
+          filterCompareMode={filterCompareMode}
+          onFilterCompareModeChange={setFilterCompareMode}
+          onCustomLutsChange={setCustomFilterPresets}
+          effectCompareMode={effectCompareMode}
+          onEffectCompareModeChange={setEffectCompareMode}
+          effectPreviewQuality={effectPreviewQuality}
+          onEffectPreviewQualityChange={setEffectPreviewQuality}
+          onSelectClip={(id) => setSelectedClipId(id)}
+          onDeleteClip={handleDeleteSelected}
         />
       )}
 

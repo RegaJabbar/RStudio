@@ -21,27 +21,36 @@ import {
   renderSplitAnd3DLayer,
 } from './animationCanvasFx';
 
-export interface FilterPreset {
-  id: string;
-  name: string;
-  cssFilter: string;
-  tint?: string;
-}
+import {
+  FILTER_PRESETS,
+  getFilterPresetById,
+} from './filterCatalog';
+import {
+  clampFilterIntensity,
+  drawFilteredMediaLayer,
+} from './filterEngine';
+import type { FilterCompareMode, FilterPreset } from './filterTypes';
+import { getEffectDefinition } from './effectCatalog';
+import { applyEffectToFrame, resolveEffectParamsAtTime } from './effectsEngine';
+import type { EffectPreviewQuality } from './effectTypes';
 
-export const FILTER_PRESETS: FilterPreset[] = [
-  { id: 'none', name: 'Original', cssFilter: 'none' },
-  { id: 'cyber-teal', name: 'Cyber Teal', cssFilter: 'contrast(1.14) saturate(1.25) hue-rotate(-8deg)', tint: 'rgba(6, 182, 212, 0.08)' },
-  { id: 'cinematic-warm', name: 'Cinema Gold', cssFilter: 'contrast(1.1) saturate(1.12) sepia(0.18)', tint: 'rgba(245, 158, 11, 0.08)' },
-  { id: 'teal-orange', name: 'Teal & Orange', cssFilter: 'contrast(1.18) saturate(1.28) hue-rotate(-12deg)', tint: 'rgba(249, 115, 22, 0.11)' },
-  { id: 'noir-bw', name: 'Noir B&W', cssFilter: 'grayscale(1) contrast(1.28)' },
-  { id: 'vintage-film', name: 'Vintage 35mm', cssFilter: 'sepia(0.32) contrast(0.95) brightness(1.04)' },
-  { id: 'vivid-pop', name: 'Vivid HDR', cssFilter: 'saturate(1.45) contrast(1.16) brightness(1.03)' },
-  { id: 'arctic-blue', name: 'Arctic Crisp', cssFilter: 'saturate(0.9) contrast(1.12) hue-rotate(12deg)', tint: 'rgba(56, 189, 248, 0.09)' },
-  { id: 'moody-matte', name: 'Moody Matte', cssFilter: 'contrast(0.88) brightness(0.96) saturate(0.82)', tint: 'rgba(30, 41, 59, 0.14)' },
-  { id: 'pastel-dream', name: 'Pastel Dream', cssFilter: 'brightness(1.08) saturate(0.88) contrast(0.92)', tint: 'rgba(244, 114, 182, 0.08)' },
-  { id: 'bleach-bypass', name: 'Bleach Bypass', cssFilter: 'saturate(0.45) contrast(1.38) brightness(0.97)' },
-  { id: 'neon-magenta', name: 'Neon Magenta', cssFilter: 'contrast(1.2) saturate(1.4) hue-rotate(18deg)', tint: 'rgba(217, 70, 239, 0.1)' },
-];
+export { FILTER_PRESETS };
+export type { FilterPreset };
+
+let preEffectSnapshotCanvas: HTMLCanvasElement | null = null;
+function capturePreEffectSnapshot(srcCtx: CanvasRenderingContext2D, w: number, h: number): HTMLCanvasElement | null {
+  if (typeof document === 'undefined') return null;
+  if (!preEffectSnapshotCanvas) preEffectSnapshotCanvas = document.createElement('canvas');
+  if (preEffectSnapshotCanvas.width !== w || preEffectSnapshotCanvas.height !== h) {
+    preEffectSnapshotCanvas.width = w;
+    preEffectSnapshotCanvas.height = h;
+  }
+  const sctx = preEffectSnapshotCanvas.getContext('2d');
+  if (!sctx) return null;
+  sctx.clearRect(0, 0, w, h);
+  sctx.drawImage(srcCtx.canvas, 0, 0, w, h);
+  return preEffectSnapshotCanvas;
+}
 
 export const ASPECT_RATIO_PRESETS: Array<{
   id: AspectRatio;
@@ -89,6 +98,12 @@ export interface CompositorRenderOptions {
   mediaElements: Map<string, HTMLImageElement | HTMLVideoElement>;
   showSnapGuides?: { x?: boolean; y?: boolean };
   hideSelectionOverlay?: boolean;
+  filterCompareMode?: FilterCompareMode;
+  filterCompareSplit?: number;
+  customFilterPresets?: FilterPreset[];
+  effectCompareMode?: 'off' | 'split' | 'before';
+  effectCompareSplit?: number;
+  effectPreviewQuality?: EffectPreviewQuality;
 }
 
 function renderSingleVisualClipToContext(
@@ -98,7 +113,12 @@ function renderSingleVisualClipToContext(
   height: number,
   playhead: number,
   mediaElements: Map<string, HTMLImageElement | HTMLVideoElement>,
-  defaultFitMode: 'cover' | 'contain' = 'cover'
+  defaultFitMode: 'cover' | 'contain' = 'cover',
+  filterOpts?: {
+    compareMode?: FilterCompareMode;
+    compareSplit?: number;
+    customFilterPresets?: FilterPreset[];
+  }
 ): { cx: number; cy: number; boxW: number; boxH: number; sx: number; sy: number; rotRad: number } {
   const localTime = playhead - clip.startTime;
   const kfTransform = interpolateClipTransformAtTime(clip, localTime);
@@ -119,8 +139,14 @@ function renderSingleVisualClipToContext(
   ctx.globalAlpha = alpha;
   ctx.globalCompositeOperation = mapBlendMode(clip.blendMode);
 
-  const filterPreset = FILTER_PRESETS.find((f) => f.id === clip.filterId);
-  const filterIntensity = Math.max(0, Math.min(1, clip.filterIntensity ?? 1));
+  const compareMode = filterOpts?.compareMode ?? 'off';
+  const compareSplit = Math.max(0.05, Math.min(0.95, filterOpts?.compareSplit ?? 0.5));
+  const filterPreset = getFilterPresetById(clip.filterId, filterOpts?.customFilterPresets);
+  const filterIntensity = compareMode === 'before' ? 0 : clampFilterIntensity(clip.filterIntensity ?? 1);
+  const hasActiveFilter =
+    filterPreset.id !== 'none' && filterIntensity > 0.005;
+  const isMediaFilterClip =
+    clip.type === 'video' || clip.type === 'photo' || clip.type === 'overlay';
   const adj = clip.adjust;
   const brightness = 100 + adj.brightness * 0.8 + adj.exposure * 0.55 + adj.shadows * 0.18 + adj.highlights * 0.12;
   const contrast = 100 + adj.contrast * 0.85 + adj.sharpen * 0.25 + (adj.highlights - adj.shadows) * 0.08;
@@ -134,7 +160,8 @@ function renderSingleVisualClipToContext(
   if (Math.abs(saturate - 100) > 0.5) filterParts.push(`saturate(${Math.max(0, saturate).toFixed(1)}%)`);
   if (hueDeg !== 0) filterParts.push(`hue-rotate(${hueDeg}deg)`);
   if (blurPx > 0.2) filterParts.push(`blur(${blurPx.toFixed(1)}px)`);
-  if (filterPreset && filterPreset.cssFilter !== 'none' && filterIntensity > 0.02) {
+  // Non-media clips (text/stickers) fall back cleanly to CSS approximation if a filter is attached
+  if (!isMediaFilterClip && hasActiveFilter && filterPreset.cssFilter !== 'none') {
     filterParts.push(filterPreset.cssFilter);
   }
   if (filterParts.length > 0) {
@@ -190,19 +217,78 @@ function renderSingleVisualClipToContext(
       }
     };
 
-    const renderedSplit = renderSplitAnd3DLayer(ctx, animEval, boxW, boxH, drawMediaContent);
-    if (!renderedSplit) {
-      drawMediaContent(ctx);
-    }
-    // Media drawn above (with split/3D support)
+    const drawMaybeFiltered = (targetCtx: CanvasRenderingContext2D) => {
+      if (!hasActiveFilter) {
+        drawMediaContent(targetCtx);
+        return;
+      }
+      const grainSeed = Math.floor(localTime * 12) + 1;
+      if (compareMode === 'split') {
+        const splitLocalX = -boxW / 2 + boxW * compareSplit;
+        // Left half: original unfiltered image
+        targetCtx.save();
+        targetCtx.beginPath();
+        targetCtx.rect(-boxW / 2, -boxH / 2, splitLocalX + boxW / 2, boxH);
+        targetCtx.clip();
+        drawMediaContent(targetCtx);
+        targetCtx.restore();
 
-    if (filterPreset?.tint && filterIntensity > 0.02) {
-      ctx.save();
-      ctx.globalAlpha *= filterIntensity;
-      ctx.fillStyle = filterPreset.tint;
-      ctx.fillRect(-boxW / 2, -boxH / 2, boxW, boxH);
-      ctx.restore();
+        // Right half: real 22-parameter filtered image
+        targetCtx.save();
+        targetCtx.beginPath();
+        targetCtx.rect(splitLocalX, -boxH / 2, boxW / 2 - splitLocalX, boxH);
+        targetCtx.clip();
+        const ok = drawFilteredMediaLayer(
+          targetCtx,
+          filterPreset,
+          filterIntensity,
+          -boxW / 2,
+          -boxH / 2,
+          boxW,
+          boxH,
+          drawMediaContent,
+          grainSeed
+        );
+        if (!ok) {
+          if (filterPreset.cssFilter !== 'none') {
+            targetCtx.filter =
+              targetCtx.filter && targetCtx.filter !== 'none'
+                ? `${targetCtx.filter} ${filterPreset.cssFilter}`
+                : filterPreset.cssFilter;
+          }
+          drawMediaContent(targetCtx);
+        }
+        targetCtx.restore();
+        return;
+      }
+
+      const ok = drawFilteredMediaLayer(
+        targetCtx,
+        filterPreset,
+        filterIntensity,
+        -boxW / 2,
+        -boxH / 2,
+        boxW,
+        boxH,
+        drawMediaContent,
+        grainSeed
+      );
+      if (!ok) {
+        if (filterPreset.cssFilter !== 'none') {
+          targetCtx.filter =
+            targetCtx.filter && targetCtx.filter !== 'none'
+              ? `${targetCtx.filter} ${filterPreset.cssFilter}`
+              : filterPreset.cssFilter;
+        }
+        drawMediaContent(targetCtx);
+      }
+    };
+
+    const renderedSplit = renderSplitAnd3DLayer(ctx, animEval, boxW, boxH, drawMaybeFiltered);
+    if (!renderedSplit) {
+      drawMaybeFiltered(ctx);
     }
+    // Media drawn above (with real 22-param filter engine + split/3D support)
     if (adj.temperature !== 0) {
       ctx.fillStyle =
         adj.temperature > 0
@@ -281,7 +367,25 @@ export function renderProjectFrame(
   opts: CompositorRenderOptions
 ): Map<string, VisualHitBox> {
   const hitBoxes = new Map<string, VisualHitBox>();
-  const { project, playhead, selectedClipId, mediaElements, showSnapGuides, hideSelectionOverlay } = opts;
+  const {
+    project,
+    playhead,
+    selectedClipId,
+    mediaElements,
+    showSnapGuides,
+    hideSelectionOverlay,
+    filterCompareMode,
+    filterCompareSplit,
+    customFilterPresets,
+    effectCompareMode,
+    effectCompareSplit,
+    effectPreviewQuality,
+  } = opts;
+  const activeFilterOpts = {
+    compareMode: filterCompareMode,
+    compareSplit: filterCompareSplit,
+    customFilterPresets,
+  };
 
   ctx.save();
   ctx.clearRect(0, 0, width, height);
@@ -333,11 +437,17 @@ export function renderProjectFrame(
     .sort((a, b) => {
       const oa = trackOrderMap.get(a.trackId) ?? 0;
       const ob = trackOrderMap.get(b.trackId) ?? 0;
-      return ob - oa;
+      if (oa !== ob) return ob - oa;
+      if (a.type === 'effect' && b.type === 'effect') {
+        return (a.effectOrder ?? 0) - (b.effectOrder ?? 0);
+      }
+      return a.startTime - b.startTime;
     });
 
   let selectedBounds: { cx: number; cy: number; w: number; h: number; rot: number } | null = null;
   const renderedTransitionTracks = new Set<string>();
+  let didCapturePreEffect = false;
+  let preEffectSnap: HTMLCanvasElement | null = null;
 
   for (const clip of activeClips) {
     const track = project.tracks.find((t) => t.id === clip.trackId);
@@ -363,7 +473,8 @@ export function renderProjectFrame(
             height,
             playhead,
             mediaElements,
-            project.defaultFitMode ?? 'cover'
+            project.defaultFitMode ?? 'cover',
+            activeFilterOpts
           );
 
           ctxB.clearRect(0, 0, width, height);
@@ -376,7 +487,8 @@ export function renderProjectFrame(
             height,
             playhead,
             mediaElements,
-            project.defaultFitMode ?? 'cover'
+            project.defaultFitMode ?? 'cover',
+            activeFilterOpts
           );
 
           executeTransitionModule(ctx, overlap.config.presetId, {
@@ -420,22 +532,6 @@ export function renderProjectFrame(
 
     // Full-frame post-process effect clips run at root un-transformed canvas coordinates
     if (clip.type === 'effect') {
-      const localTime = playhead - clip.startTime;
-      const intensity = Math.max(0, Math.min(1, clip.effectIntensity ?? clip.transform.opacity ?? 0.85));
-      ctx.save();
-      if (clip.blendMode && clip.blendMode !== 'normal') {
-        ctx.globalCompositeOperation = mapBlendMode(clip.blendMode);
-      }
-      applyGlitchEffectToFrame(
-        ctx,
-        clip.effectKind || 'rgb-glitch',
-        localTime,
-        Math.max(0.1, clip.duration),
-        width,
-        height,
-        intensity
-      );
-      ctx.restore();
       hitBoxes.set(clip.id, {
         clipId: clip.id,
         cx: 0,
@@ -447,6 +543,49 @@ export function renderProjectFrame(
       if (clip.id === selectedClipId) {
         selectedBounds = { cx: width * 0.5, cy: height * 0.5, w: width - 4, h: height - 4, rot: 0 };
       }
+      if (clip.effectEnabled === false || effectCompareMode === 'before') {
+        continue;
+      }
+      if (effectCompareMode === 'split' && !didCapturePreEffect && !hideSelectionOverlay) {
+        preEffectSnap = capturePreEffectSnapshot(ctx, width, height);
+        didCapturePreEffect = true;
+      }
+
+      const localTime = playhead - clip.startTime;
+      const fxDef = getEffectDefinition(clip.effectKind);
+      ctx.save();
+      if (fxDef) {
+        const resolved = resolveEffectParamsAtTime(clip, fxDef, localTime);
+        applyEffectToFrame(
+          ctx,
+          fxDef.id,
+          localTime,
+          Math.max(0.1, clip.duration),
+          width,
+          height,
+          resolved.intensity,
+          {
+            params: resolved,
+            previewQuality: hideSelectionOverlay ? 'high' : (effectPreviewQuality ?? 'balanced'),
+            isExport: Boolean(hideSelectionOverlay),
+          },
+        );
+      } else {
+        const intensity = Math.max(0, Math.min(1, clip.effectIntensity ?? clip.transform.opacity ?? 0.85));
+        if (clip.blendMode && clip.blendMode !== 'normal') {
+          ctx.globalCompositeOperation = mapBlendMode(clip.blendMode);
+        }
+        applyGlitchEffectToFrame(
+          ctx,
+          clip.effectKind || 'rgb-glitch',
+          localTime,
+          Math.max(0.1, clip.duration),
+          width,
+          height,
+          intensity
+        );
+      }
+      ctx.restore();
       continue;
     }
 
@@ -457,7 +596,8 @@ export function renderProjectFrame(
       height,
       playhead,
       mediaElements,
-      project.defaultFitMode ?? 'cover'
+      project.defaultFitMode ?? 'cover',
+      activeFilterOpts
     );
 
     hitBoxes.set(clip.id, {
@@ -478,6 +618,17 @@ export function renderProjectFrame(
         rot: m.rotRad,
       };
     }
+  }
+
+  // Restore original pre-effect left region during split compare
+  if (effectCompareMode === 'split' && preEffectSnap && !hideSelectionOverlay) {
+    const splitX = Math.round(width * Math.max(0.05, Math.min(0.95, effectCompareSplit ?? 0.5)));
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(0, 0, splitX, height);
+    ctx.clip();
+    ctx.drawImage(preEffectSnap, 0, 0, width, height);
+    ctx.restore();
   }
 
   // Magnetic Snap Guides

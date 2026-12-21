@@ -608,7 +608,16 @@ export function interpolateClipTransformAtTime(clip: Clip, localTime: number): C
     }
 
     if (prop === 'hue') base.hueOffset = val;
-    else base[prop] = val;
+    else if (
+      prop === 'x' ||
+      prop === 'y' ||
+      prop === 'scaleX' ||
+      prop === 'scaleY' ||
+      prop === 'rotation' ||
+      prop === 'opacity'
+    ) {
+      base[prop] = val;
+    }
   }
 
   return base;

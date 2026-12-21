@@ -210,7 +210,17 @@ export const AnimationStudioSheet: React.FC<AnimationStudioSheetProps> = ({
 
   const insertKeyframeNow = () => {
     if (!clip) return;
-    const val = kfProp === 'hue' ? 45 : clip.transform[kfProp];
+    const val =
+      kfProp === 'hue'
+        ? 45
+        : kfProp === 'x' ||
+            kfProp === 'y' ||
+            kfProp === 'scaleX' ||
+            kfProp === 'scaleY' ||
+            kfProp === 'rotation' ||
+            kfProp === 'opacity'
+          ? clip.transform[kfProp]
+          : 1;
     const nextKf: Keyframe = {
       id: uid('kf'),
       timeOffset: localTime,

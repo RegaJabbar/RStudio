@@ -1,8 +1,12 @@
 import React from 'react';
 import { Activity, Grid, RotateCcw, Sparkles, Upload, X } from 'lucide-react';
 import type { BlendMode, Clip, ClipFitMode, MediaAsset, Project, SpeedCurvePreset, VoiceChangerPreset } from '../models/types';
-import { ASPECT_RATIO_PRESETS, FILTER_PRESETS } from '../engine/canvasCompositor';
+import { ASPECT_RATIO_PRESETS } from '../engine/canvasCompositor';
 import { createDefaultAdjustments, createDefaultClip, detectBeatMarkers } from '../engine/timelineEngine';
+import type { FilterCompareMode, FilterPreset } from '../engine/filterTypes';
+import { FilterStudioSheet } from './FilterStudioSheet';
+import { EffectsStudioSheet, type EffectCompareMode } from './EffectsStudioSheet';
+import type { EffectPreviewQuality } from '../engine/effectTypes';
 
 export type ActivePanelKind =
   | null
@@ -33,6 +37,15 @@ interface ClipInspectorSheetsProps {
   onAddClips: (clips: Clip[]) => void;
   onTriggerMediaImport: (targetType: 'video' | 'overlay' | 'audio') => void;
   onNotify?: (message: string) => void;
+  filterCompareMode?: FilterCompareMode;
+  onFilterCompareModeChange?: (mode: FilterCompareMode) => void;
+  onCustomLutsChange?: (presets: FilterPreset[]) => void;
+  effectCompareMode?: EffectCompareMode;
+  onEffectCompareModeChange?: (mode: EffectCompareMode) => void;
+  effectPreviewQuality?: EffectPreviewQuality;
+  onEffectPreviewQualityChange?: (q: EffectPreviewQuality) => void;
+  onSelectClip?: (clipId: string) => void;
+  onDeleteClip?: (clipId: string) => void;
 }
 
 const SPEED_CURVES: Array<{ id: SpeedCurvePreset; label: string; points: Array<{ t: number; speed: number }> }> = [
@@ -57,14 +70,33 @@ export const ClipInspectorSheets: React.FC<ClipInspectorSheetsProps> = ({
   onAddClips,
   onTriggerMediaImport,
   onNotify,
+  filterCompareMode = 'off',
+  onFilterCompareModeChange,
+  onCustomLutsChange,
+  effectCompareMode = 'off',
+  onEffectCompareModeChange,
+  effectPreviewQuality = 'balanced',
+  onEffectPreviewQualityChange,
+  onSelectClip,
+  onDeleteClip,
 }) => {
   if (!panel) return null;
 
   return (
-    <div className="flex max-h-[40dvh] flex-col border-t border-zinc-200 bg-white dark:border-zinc-800 dark:bg-[#141418]">
-      <div className="flex items-center justify-between border-b border-zinc-200 px-3 py-1.5 dark:border-zinc-800">
+    <div
+      className={`flex shrink-0 flex-col border-t border-zinc-200 bg-white dark:border-zinc-800 dark:bg-[#141418] ${
+        panel === 'filters' || panel === 'effects' ? 'max-h-[56dvh]' : 'max-h-[40dvh]'
+      }`}
+    >
+      <div className="flex shrink-0 items-center justify-between border-b border-zinc-200 px-3 py-1.5 dark:border-zinc-800">
         <span className="text-xs font-semibold capitalize text-zinc-900 dark:text-zinc-100">
-          {panel === 'motionBlur' ? 'Motion Blur' : panel}
+          {panel === 'motionBlur'
+            ? 'Motion Blur'
+            : panel === 'filters'
+              ? 'Filter Library (2020–2026)'
+              : panel === 'effects'
+                ? 'Effects Studio (2020–2026)'
+                : panel}
         </span>
         <button
           type="button"
@@ -76,7 +108,7 @@ export const ClipInspectorSheets: React.FC<ClipInspectorSheetsProps> = ({
         </button>
       </div>
 
-      <div className="flex-1 overflow-y-auto p-3 text-xs">
+      <div className="min-h-0 flex-1 overflow-y-auto p-3 text-xs">
         {panel === 'speed' && selectedClip && (
           <div className="space-y-3">
             <label className="flex items-center justify-between gap-3">
@@ -192,51 +224,19 @@ export const ClipInspectorSheets: React.FC<ClipInspectorSheetsProps> = ({
           </div>
         )}
 
-        {panel === 'filters' && (() => {
-          const target = selectedClip || project.clips.find((c) => c.type === 'video' || c.type === 'photo');
-          return (
-            <div className="space-y-3">
-              {target && (
-                <label className="flex items-center justify-between gap-3 rounded-xl border border-zinc-200 px-3 py-2 dark:border-zinc-800">
-                  <span className="font-semibold tabular-nums">
-                    Filter Intensity: {Math.round((target.filterIntensity ?? 1) * 100)}%
-                  </span>
-                  <input
-                    type="range"
-                    min={0}
-                    max={1}
-                    step={0.05}
-                    value={target.filterIntensity ?? 1}
-                    onChange={(e) =>
-                      onUpdateClip(target.id, { filterIntensity: Number(e.target.value) })
-                    }
-                    className="w-40 accent-cyan-500"
-                  />
-                </label>
-              )}
-              <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-                {FILTER_PRESETS.map((f) => {
-                  const isActive = target?.filterId === f.id;
-                  return (
-                    <button
-                      key={f.id}
-                      type="button"
-                      disabled={!target}
-                      onClick={() => target && onUpdateClip(target.id, { filterId: f.id })}
-                      className={`min-h-[42px] rounded-xl border px-3 py-2 font-semibold ${
-                        isActive
-                          ? 'border-cyan-500 bg-cyan-500/15 text-cyan-700 dark:text-cyan-300'
-                          : 'border-zinc-200 dark:border-zinc-800'
-                      }`}
-                    >
-                      {f.name}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-          );
-        })()}
+        {panel === 'filters' && (
+          <FilterStudioSheet
+            project={project}
+            mediaMap={mediaMap}
+            selectedClip={selectedClip}
+            compareMode={filterCompareMode}
+            onCompareModeChange={(mode) => onFilterCompareModeChange?.(mode)}
+            onUpdateClip={onUpdateClip}
+            onUpdateProject={onUpdateProject}
+            onCustomLutsChange={onCustomLutsChange}
+            onNotify={onNotify}
+          />
+        )}
 
         {panel === 'cutout' && selectedClip && (
           <div className="space-y-3">
@@ -478,41 +478,21 @@ export const ClipInspectorSheets: React.FC<ClipInspectorSheetsProps> = ({
         )}
 
         {panel === 'effects' && (
-          <div className="space-y-3">
-            <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
-              {[
-                { kind: 'light-leak', label: 'Light Leak', desc: 'Warm anamorphic lens glow' },
-                { kind: 'warm-bloom', label: 'Warm Bloom', desc: 'Soft golden atmospheric haze' },
-                { kind: 'soft-vignette', label: 'Soft Vignette', desc: 'Balanced cinema edge falloff' },
-              ].map((ef) => (
-                <button
-                  key={ef.kind}
-                  type="button"
-                  onClick={() => {
-                    onAddClips([
-                      createDefaultClip({
-                        trackId: 'track_effect',
-                        type: 'effect',
-                        name: ef.label,
-                        startTime: Number(playhead.toFixed(2)),
-                        duration: 3.5,
-                        effectKind: ef.kind,
-                        effectIntensity: 0.8,
-                      }),
-                    ]);
-                    onNotify?.(`Added ${ef.label} effect`);
-                  }}
-                  className="flex min-h-[54px] flex-col items-start justify-center rounded-xl border border-zinc-200 px-3 py-2 text-left transition-colors hover:border-cyan-500 dark:border-zinc-800"
-                >
-                  <span className="font-semibold text-zinc-900 dark:text-zinc-100">{ef.label}</span>
-                  <span className="text-[10px] text-zinc-500 dark:text-zinc-400">{ef.desc}</span>
-                </button>
-              ))}
-            </div>
-            <p className="text-[11px] text-zinc-500 dark:text-zinc-400">
-              All 50 Glitch styles are now inside Animations → Glitches and Transitions → Glitches.
-            </p>
-          </div>
+          <EffectsStudioSheet
+            project={project}
+            mediaMap={mediaMap}
+            selectedClip={selectedClip}
+            playhead={playhead}
+            compareMode={effectCompareMode}
+            onCompareModeChange={(mode) => onEffectCompareModeChange?.(mode)}
+            previewQuality={effectPreviewQuality}
+            onPreviewQualityChange={(q) => onEffectPreviewQualityChange?.(q)}
+            onSelectClip={(id) => onSelectClip?.(id)}
+            onAddClips={onAddClips}
+            onUpdateClip={onUpdateClip}
+            onDeleteClip={onDeleteClip}
+            onNotify={onNotify}
+          />
         )}
 
         {panel === 'stickers' && (
